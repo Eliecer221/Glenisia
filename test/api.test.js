@@ -330,3 +330,12 @@ test('repo: valida el formato y rechaza rutas raras', async () => {
   const empty = await fetch(`${base}/api/repo`);
   assert.equal(empty.status, 400);
 });
+
+test('el HTML versiona app.js para que el navegador no use caché vieja', async () => {
+  const html = await fetch(`${base}/`).then((r) => r.text());
+  const match = html.match(/app\.js\?v=([a-f0-9]{10})/);
+  assert.ok(match, 'el shell debe referenciar app.js con versión');
+  assert.ok(html.includes(`styles.css?v=${match[1]}`));
+  const asset = await fetch(`${base}/app.js?v=${match[1]}`);
+  assert.equal(asset.status, 200);
+});
