@@ -685,3 +685,75 @@ button { cursor: pointer; }
 }
 .entry-delete:hover { border-color: var(--error); }
 .entry-empty { color: var(--on-surface-variant); font-size: 13px; }
+
+/* ---------- Constelación orbital ---------- */
+
+.learn-form select,
+.learn-form .orbit-alt {
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: var(--s-lowest);
+  border: 1px solid var(--outline-variant);
+  font-size: 13.5px;
+  color: var(--on-surface);
+  outline: none;
+}
+.learn-form .orbit-alt { flex: 0 0 96px; width: 96px; }
+.learn-form select:focus,
+.learn-form .orbit-alt:focus { border-color: var(--primary); }
+
+.sat-card { position: relative; }
+.sat-card .badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.4px;
+  color: var(--primary);
+  border: 1px solid var(--primary);
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+.sat-card .sat-line {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--on-surface-variant);
+  line-height: 1.5;
+}
+.sat-card .sat-del {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  background: none;
+  border: none;
+  color: var(--on-surface-variant);
+  font-size: 15px;
+  line-height: 1;
+  padding: 2px 4px;
+}
+.sat-card .sat-del:hover { color: var(--error); }
+
+.log-list {
+  list-style: none;
+  margin: 6px 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+.log-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--on-surface);
+  background: var(--s);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-sm);
+  padding: 6px 9px;
+}
+.log-list li .log-status { color: var(--primary); flex: 0 0 auto; }
+.log-list li .log-status.denied { color: var(--error); }
+
+.db-grid .entry-empty { grid-column: 1 / -1; }

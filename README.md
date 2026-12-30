@@ -178,3 +178,22 @@ Endpoints:
 | DELETE | `/api/knowledge/:id` | Borra un registro |
 
 Límites y honestidad: máximo 500 registros (los más antiguos se descartan), 20 000 caracteres por entrada y validación de longitud en el servidor. El texto lo genera la IA, así que la interfaz lo etiqueta como borrador a verificar: no es una fuente y no se presenta como conocimiento comprobado. En el plan gratuito de Render el disco es efímero, por lo que la base se reinicia con cada despliegue; para conservarla, define `GLENIS_DATA_DIR` sobre un disco persistente.
+
+## Constelación orbital (simulador)
+
+El botón **Satélites** abre un simulador orbital con física real, no una animación:
+
+- Propagación de Kepler de dos cuerpos con elementos orbitales (a, e, i, RAAN, argumento del perigeo, anomalía media) y ecuación de Kepler resuelta por Newton.
+- Velocidad por la ecuación vis-viva y periodo por la tercera ley de Kepler: a 550 km da **7.586 km/s** y **95.6 min**, los valores reales de una órbita LEO.
+- Subpunto (latitud/longitud) rotando el vector ECI a ECEF con el tiempo sidéreo de Greenwich.
+- Eclipse solar con un modelo cilíndrico y vector Sol de baja precisión; fracción de órbita en sombra y ángulo beta.
+- Predicción del próximo paso sobre la estación de Caracas (elevación > 10°, muestreo cada 20 s, 12 h de horizonte).
+
+| Método | Ruta | Uso |
+| --- | --- | --- |
+| GET | `/api/orbit` | Constelación con estado actual y registro |
+| POST | `/api/orbit/deploy` | Crea un satélite (altitud 300–2000 km, inclinación 0–180°) |
+| POST | `/api/orbit/command` | `TELEMETRY_SYNC`, `ORBIT_CALIBRATION`, `PASS_WINDOW`, `POWER_ANALYSIS` |
+| DELETE | `/api/orbit/:id` | Quita un satélite |
+
+Límites explícitos: máximo 8 satélites en memoria (se reinician con el servicio) y una lista blanca de acciones. Cualquier otra orden se rechaza con `403` y queda registrada: **no existe canal hacia satélites ni hardware real**, y la interfaz lo dice en cada tarjeta con la etiqueta `SIMULACIÓN`.

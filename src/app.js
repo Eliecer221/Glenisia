@@ -13,6 +13,7 @@ const {
 } = require('./llm');
 const { Memory } = require('./memory');
 const { Knowledge } = require('./knowledge');
+const { OrbitConstellation } = require('./orbit');
 const { MODES, normalizeMode } = require('./prompts');
 const { validateChat, validateSession, ValidationError } = require('./validate');
 
@@ -22,7 +23,7 @@ const VERSION = require('../package.json').version;
 // visitante: evita el límite compartido y los bloqueos por IP de datacenter.
 const PUBLIC_PROVIDER_ORIGINS = ['https://text.pollinations.ai'];
 
-function createApp({ memory = new Memory(), knowledge = new Knowledge() } = {}) {
+function createApp({ memory = new Memory(), knowledge = new Knowledge(), orbit = new OrbitConstellation() } = {}) {
   const app = express();
   const startedAt = Date.now();
   const stats = { requests: 0, messages: 0, errors: 0, lastError: null, lastLatencyMs: null };
@@ -249,6 +250,46 @@ function createApp({ memory = new Memory(), knowledge = new Knowledge() } = {}) 
     try {
       const removed = await knowledge.remove(req.params.id);
       if (!removed) return res.status(404).json({ error: 'Entrada no encontrada.' });
+      res.json({ removed: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/orbit', (req, res, next) => {
+    try {
+      res.json({
+        station: orbit.station,
+        satellites: orbit.list(),
+        events: orbit.events(30),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/orbit/deploy', chatLimiter, (req, res, next) => {
+    try {
+      const { name, altitudeKm, inclinationDeg } = req.body || {};
+      res.status(201).json(orbit.deploy({ name, altitudeKm, inclinationDeg }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/orbit/command', chatLimiter, (req, res, next) => {
+    try {
+      const { satId, action } = req.body || {};
+      res.json(orbit.command({ satId, action }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete('/api/orbit/:id', (req, res, next) => {
+    try {
+      const removed = orbit.remove(req.params.id);
+      if (!removed) return res.status(404).json({ error: 'Satélite no encontrado.' });
       res.json({ removed: true });
     } catch (err) {
       next(err);

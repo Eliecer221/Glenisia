@@ -46,6 +46,7 @@
         <span id="status-pill" class="pill" title="Estado del servidor">
           <span class="dot"></span><span id="status-text">Conectando…</span>
         </span>
+        <button id="btn-orbit" class="ghost" type="button" title="Constelación simulada: órbita, pasos y eclipses">Satélites</button>
         <button id="btn-learn" class="ghost" type="button" title="Auto-desarrollo: investigar y guardar en la base propia">Aprender</button>
         <button id="btn-export" class="ghost" type="button" title="Descargar conversación">Exportar</button>
         <button id="btn-theme" class="ghost" type="button" title="Cambiar tema claro u oscuro" aria-label="Cambiar tema">Tema</button>
@@ -134,10 +135,41 @@
       <ul>
         <li><b>Real:</b> chat con un modelo de lenguaje real, respuesta en streaming, memoria del hilo, modos de respuesta, dictado y lectura por voz del navegador, exportación de la conversación.</li>
         <li><b>Real:</b> backend Node.js/Express con límites de uso, validación de entrada, cabeceras de seguridad y endpoints <code>/healthz</code> y <code>/api/status</code>.</li>
-        <li><b>No real:</b> satélites, armas, “modo dios”, auto-replicación o intrusión en sistemas. Eso era ficción del texto original y no está implementado; además sería ilegal y peligroso.</li>
+        <li><b>No real:</b> satélites propios, armas, “modo dios”, auto-replicación o intrusión en sistemas. Eso era ficción del texto original y no está implementado; además sería ilegal y peligroso.</li>
+        <li><b>Simulación honesta:</b> el botón Satélites calcula órbitas reales (Kepler, vis-viva, eclipse, pasos sobre una estación) con matemática verificable, pero no contacta ningún satélite ni hardware.</li>
         <li><b>Configurable:</b> puedes apuntar la app a OpenAI, Groq u otro proveedor compatible con OpenAI usando variables de entorno (<code>GLENIS_BASE_URL</code>, <code>GLENIS_MODEL</code>, <code>GLENIS_API_KEY</code>).</li>
       </ul>
       <button id="btn-close-about" class="primary" type="button">Entendido</button>
+    </div>
+  </div>
+
+  <div id="orbit" class="modal" hidden>
+    <div class="modal-card wide" role="dialog" aria-modal="true" aria-labelledby="orbit-title">
+      <h3 id="orbit-title">Constelación orbital (simulador)</h3>
+      <p class="modal-hint">
+        Propagación de Kepler real con elementos orbitales: altitud, velocidad (vis-viva), periodo, subpunto,
+        eclipse solar y próximo paso sobre la estación. No hay enlace con satélites ni con hardware:
+        todos los cálculos ocurren en este servidor y se reinician cuando el servicio se reinicia.
+      </p>
+      <form id="orbit-form" class="learn-form">
+        <input id="orbit-name" type="text" placeholder="Nombre (opcional)" maxlength="40" spellcheck="false" />
+        <input id="orbit-alt" class="orbit-alt" type="number" min="300" max="2000" step="10" value="550" aria-label="Altitud en km" />
+        <button class="primary" type="submit">Desplegar</button>
+      </form>
+      <p id="orbit-status" class="modal-hint" role="status"></p>
+      <div id="orbit-grid" class="db-grid"></div>
+      <form id="orbit-cmd" class="learn-form">
+        <select id="orbit-target" aria-label="Satélite"></select>
+        <select id="orbit-action" aria-label="Cálculo">
+          <option value="TELEMETRY_SYNC">Sincronizar telemetría</option>
+          <option value="ORBIT_CALIBRATION">Verificar órbita (vis-viva)</option>
+          <option value="PASS_WINDOW">Próximo paso sobre estación</option>
+          <option value="POWER_ANALYSIS">Análisis de eclipse</option>
+        </select>
+        <button class="ghost" type="submit">Ejecutar cálculo</button>
+      </form>
+      <ul id="orbit-log" class="log-list"></ul>
+      <button id="btn-close-orbit" class="link modal-close" type="button">Cerrar</button>
     </div>
   </div>
 
