@@ -1509,7 +1509,11 @@ No inventes archivos, funciones ni APIs que no existan en el proyecto descrito. 
       dictateWithRecording();
       return;
     }
-    if (!recognition) return;
+    if (!recognition) {
+      chatNotice('Este navegador no dicta por voz. En Android usa Chrome; si estás en iPhone, escribe el mensaje: Safari no trae reconocimiento de voz para webs.');
+      micBtn.disabled = true;
+      return;
+    }
     try {
       if (micBtn.classList.contains('recording')) recognition.stop();
       else recognition.start();
