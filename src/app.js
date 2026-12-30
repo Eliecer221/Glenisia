@@ -1,4 +1,6 @@
 const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
 const express = require('express');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
@@ -24,6 +26,21 @@ const VERSION = require('../package.json').version;
 // El navegador llama al proveedor público directamente para usar la IP del
 // visitante: evita el límite compartido y los bloqueos por IP de datacenter.
 const PUBLIC_PROVIDER_ORIGINS = ['https://text.pollinations.ai'];
+
+// El HTML referencia /app.js?v=__ASSET_VERSION__: al cambiar el JS cambia la URL
+// y ningún navegador puede quedarse con una versión anterior tras un despliegue.
+function assetVersion() {
+  const publicDir = path.join(__dirname, '..', 'public');
+  const hash = crypto.createHash('sha1');
+  for (const file of ['app.js', 'styles.css']) {
+    try {
+      hash.update(fs.readFileSync(path.join(publicDir, file)));
+    } catch {
+      hash.update(file);
+    }
+  }
+  return hash.digest('hex').slice(0, 10);
+}
 
 function createApp({ memory = new Memory(), knowledge = new Knowledge(), orbit = new OrbitConstellation() } = {}) {
   const app = express();
@@ -55,6 +72,25 @@ function createApp({ memory = new Memory(), knowledge = new Knowledge(), orbit =
   );
 
   app.use(express.json({ limit: '32kb' }));
+
+  const shellPath = path.join(__dirname, '..', 'public', 'index.html');
+  const shellCache = { version: null, html: null };
+
+  app.get(['/', '/index.html'], (req, res, next) => {
+    try {
+      const version = assetVersion();
+      if (shellCache.version !== version || !shellCache.html) {
+        shellCache.version = version;
+        shellCache.html = fs
+          .readFileSync(shellPath, 'utf8')
+          .replaceAll('__ASSET_VERSION__', version);
+      }
+      res.setHeader('Cache-Control', 'no-cache');
+      res.type('html').send(shellCache.html);
+    } catch (err) {
+      next(err);
+    }
+  });
 
   const apiLimiter = rateLimit({
     windowMs: 60 * 1000,
