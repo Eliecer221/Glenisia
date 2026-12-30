@@ -21,7 +21,7 @@ const { repoStatus } = require('./repo');
 const { MODES, normalizeMode } = require('./prompts');
 const { validateChat, validateSession, ValidationError } = require('./validate');
 const { transcribe, parseAudio, resolveSTTConnection, STTError } = require('./stt');
-const { VoiceError, resolveVoiceKey, cloneVoice, synthesize, synthesizeGemini } = require('./voice');
+const { VoiceError, resolveVoiceKey, cloneVoice, synthesize, synthesizeGemini, transcribeGemini } = require('./voice');
 const { SYSTEM: DEV_SYSTEM, buildMessages: buildDevMessages, extractCode, DevStore } = require('./dev');
 
 const VERSION = require('../package.json').version;
@@ -87,6 +87,8 @@ function createApp({
   app.use('/api/transcribe', bigJson);
   // El audio de la muestra se envía en crudo para clonar la voz.
   app.use('/api/voice/clone', express.raw({ type: () => true, limit: '60mb' }));
+  // El audio dictado viaja en base64: este parser va antes del límite general.
+  app.use('/api/voice/stt', express.json({ limit: '16mb' }));
   app.use(express.json({ limit: '32kb' }));
 
   const shellPath = path.join(__dirname, '..', 'public', 'index.html');
@@ -305,6 +307,25 @@ function createApp({
       const mime = String(req.headers['content-type'] || 'audio/mpeg').split(';')[0];
       const result = await cloneVoice({ name, mime, buffer }, { key });
       res.json({ ok: true, ...result, bytes: buffer.length });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/voice/stt', chatLimiter, async (req, res, next) => {
+    try {
+      const body = req.body || {};
+      const engine = String(body.engine || 'gemini').toLowerCase();
+      if (engine !== 'gemini') {
+        throw new VoiceError('BAD_ENGINE', 'Solo el motor Gemini transcribe aquí. El resto usa /api/transcribe.', 400);
+      }
+      const key = resolveVoiceKey(req.headers, 'gemini');
+      const raw = String(body.audio || '');
+      const base64 = raw.includes(',') ? raw.slice(raw.indexOf(',') + 1) : raw;
+      const audio = Buffer.from(base64, 'base64');
+      const mimeType = body.mimeType || 'audio/wav';
+      const result = await transcribeGemini({ audio, mimeType, key, lang: body.lang || 'es' });
+      res.json({ ok: true, ...result });
     } catch (err) {
       next(err);
     }

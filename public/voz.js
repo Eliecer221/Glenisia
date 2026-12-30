@@ -242,6 +242,79 @@
     return body.text || '';
   }
 
+  // Gemini no acepta audio/webm (lo que graba Chrome): se decodifica en el
+  // navegador y se reescribe como WAV PCM 16 kHz mono, que pesa poco y sí lee.
+  async function audioToWav(blob) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!Ctx || !Offline) throw new Error('Este navegador no puede convertir el audio a WAV.');
+    const ctx = new Ctx();
+    let decoded;
+    try {
+      decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
+    } finally {
+      ctx.close().catch(() => {});
+    }
+    const rate = 16000;
+    const frames = Math.max(1, Math.ceil(decoded.duration * rate));
+    const offline = new Offline(1, frames, rate);
+    const source = offline.createBufferSource();
+    source.buffer = decoded;
+    source.connect(offline.destination);
+    source.start();
+    const rendered = await offline.startRendering();
+    const samples = rendered.getChannelData(0);
+
+    const buffer = new ArrayBuffer(44 + samples.length * 2);
+    const view = new DataView(buffer);
+    const text = (offset, value) => {
+      for (let i = 0; i < value.length; i += 1) view.setUint8(offset + i, value.charCodeAt(i));
+    };
+    text(0, 'RIFF');
+    view.setUint32(4, 36 + samples.length * 2, true);
+    text(8, 'WAVE');
+    text(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true);
+    view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    text(36, 'data');
+    view.setUint32(40, samples.length * 2, true);
+    let offset = 44;
+    for (let i = 0; i < samples.length; i += 1) {
+      const sample = Math.max(-1, Math.min(1, samples[i]));
+      view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+      offset += 2;
+    }
+    return new Blob([buffer], { type: 'audio/wav' });
+  }
+
+  async function transcribeNatural(blob, { key, lang = 'es' } = {}) {
+    if (!key) throw new Error('Falta tu clave de Gemini para pasar la voz a texto.');
+    let wav;
+    try {
+      wav = await audioToWav(blob);
+    } catch (err) {
+      throw new Error('No se pudo preparar el audio: ' + (err && err.message ? err.message : 'error'));
+    }
+    const audio = await blobToDataUrl(wav);
+    const res = await fetch('/api/voice/stt', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-voice-key': key },
+      body: JSON.stringify({ engine: 'gemini', audio, mimeType: 'audio/wav', lang }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const error = new Error(body.error || 'Gemini no pudo transcribir (' + res.status + ').');
+      error.code = body.code || 'STT_ERROR';
+      throw error;
+    }
+    return String(body.text || '');
+  }
+
   const AUDIO_EXTENSIONS = ['mp3', 'wav', 'ogg', 'oga', 'm4a', 'aac', 'webm', 'flac', 'opus', 'amr', 'mp4', '3gp', 'weba'];
 
   // Muchos móviles entregan el archivo sin MIME: se acepta por extensión.
@@ -275,6 +348,8 @@
     stopRecording,
     isRecording,
     transcribe,
+    transcribeNatural,
+    audioToWav,
     isAudioFile,
   };
 })();

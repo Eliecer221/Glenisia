@@ -580,6 +580,36 @@ test('los modelos de Gemini del enrutador no están retirados', async () => {
   assert.ok(!gemini.models.some((model) => /gemini-1\.5|gemini-2\.0/.test(model)));
 });
 
+test('Gemini pasa la voz a texto y la ruta lo protege', async () => {
+  const { transcribeGemini } = require('../src/voice');
+
+  const fakeFetch = async () => ({
+    ok: true,
+    json: async () => ({ candidates: [{ content: { parts: [{ text: ' «Hola, soy Glenis.» ' }] } }] }),
+  });
+  const out = await transcribeGemini({
+    audio: Buffer.from('RIFF....WAVE'), mimeType: 'audio/wav', key: 'k', fetchImpl: fakeFetch,
+  });
+  assert.equal(out.text, 'Hola, soy Glenis.');
+
+  await assert.rejects(
+    () => transcribeGemini({ audio: Buffer.from('x'), mimeType: 'audio/webm', key: 'k', fetchImpl: fakeFetch }),
+    (err) => err.code === 'BAD_MIME',
+  );
+
+  const sinClave = await fetch(`${base}/api/voice/stt`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ engine: 'gemini', audio: 'AAAA', mimeType: 'audio/wav' }),
+  });
+  assert.equal(sinClave.status, 400);
+  assert.equal((await sinClave.json()).code, 'NO_KEY');
+
+  const code = await (await fetch(`${base}/voz.js`)).text();
+  assert.match(code, /async function audioToWav/);
+  assert.match(code, /async function transcribeNatural/);
+});
+
 test('el chat dicta y envía solo, y puede usar la voz natural elegida', async () => {
   const code = await (await fetch(`${base}/app.js`)).text();
   assert.match(code, /function enableVoiceForReply/);

@@ -288,9 +288,11 @@
     });
     if (started) {
       setMicPressed(true, 'Grabando…');
-      speechStatus(isCustom()
-        ? 'Grabando con tu micrófono. Pulsa otra vez para enviar a transcribir.'
-        : 'Grabando. Sin clave no puedo transcribir: elige Groq en Motores (Whisper es gratis) y pega tu clave gsk_…');
+      speechStatus(
+        (store(NATURAL_KEY) || '').trim()
+          ? 'Grabando. Pulsa otra vez para enviar: Gemini lo pasa a texto y te contesto.'
+          : 'Grabando. Para pasarlo a texto, pega tu clave gratuita de Gemini en «Voz natural» o la de Groq en Motores.',
+      );
     }
   }
 
@@ -299,10 +301,26 @@
       speechStatus('La grabación salió vacía: revisa el micrófono elegido en el sistema.', 'error');
       return;
     }
+    // Con la clave gratuita de Gemini el dictado funciona en cualquier navegador,
+    // incluso donde SpeechRecognition no existe (iPhone).
+    const geminiKey = (store(NATURAL_KEY) || '').trim();
+    if (geminiKey) {
+      speechStatus('Pasando tu voz a texto con Gemini…');
+      try {
+        const text = await voz.transcribeNatural(blob, { key: geminiKey, lang: 'es' });
+        $('#live-prompt').value = text;
+        speechStatus('Entendido: «' + text + '»');
+        sendPrompt(null, text, state.snapshot);
+        return;
+      } catch (err) {
+        speechStatus((err.message || 'Gemini no pudo transcribir.') + ' Intento con el motor de Motores…', 'error');
+      }
+    }
     if (!isCustom()) {
       speechStatus(
-        `Grabé ${Math.round(blob.size / 1024)} KB de audio, pero transcribir necesita clave. `
-        + 'En Motores elige Groq (gratis) y pega tu clave gsk_…; Whisper la convierte en texto.',
+        `Grabé ${Math.round(blob.size / 1024)} KB de audio y no puedo pasarlo a texto. `
+        + 'Pega tu clave gratuita de Gemini en «Voz natural» y el dictado funcionará aquí mismo, '
+        + 'o elige Groq en Motores y usa su Whisper.',
         'error',
       );
       return;

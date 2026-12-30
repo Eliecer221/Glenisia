@@ -155,9 +155,74 @@ async function synthesizeGemini({ text, voice, key, fetchImpl = fetch }) {
   return { audio: pcmToWav(pcm, { rate: rateMatch ? Number(rateMatch[1]) : 24000 }), contentType: 'audio/wav', voice: voiceName };
 }
 
+const GEMINI_STT_MODEL = process.env.GEMINI_STT_MODEL || 'gemini-3.5-flash-lite';
+const GEMINI_STT_URL = (model) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+const STT_MIME_OK = new Set([
+  'audio/wav', 'audio/x-wav', 'audio/wave', 'audio/mpeg', 'audio/mp3', 'audio/aiff',
+  'audio/aac', 'audio/ogg', 'audio/flac', 'audio/x-flac', 'audio/mp4', 'audio/m4a',
+]);
+
+function geminiError(res, status, detail, what) {
+  if (status === 400 || status === 401 || status === 403) {
+    return new VoiceError('BAD_KEY', `Gemini rechazó la clave (${status}). ${detail}`.trim(), 401);
+  }
+  if (status === 429) {
+    return new VoiceError('LIMIT', `Gemini alcanzó su límite gratuito. Espera un minuto (${what}).`, 429);
+  }
+  return new VoiceError('STT_PROVIDER', `Gemini respondió ${status}: ${detail || 'sin detalle'}`, 502);
+}
+
+async function transcribeGemini({ audio, mimeType, key, lang = 'es', fetchImpl = fetch }) {
+  const buffer = Buffer.isBuffer(audio) ? audio : Buffer.alloc(0);
+  if (!buffer.length) throw new VoiceError('BAD_AUDIO', 'No llegó audio para transcribir.', 400);
+  if (buffer.length > 12 * 1024 * 1024) {
+    throw new VoiceError('AUDIO_TOO_BIG', 'La grabación pasa de 12 MB. Habla menos tiempo.', 413);
+  }
+  const mime = String(mimeType || 'audio/wav').split(';')[0].trim().toLowerCase();
+  // Gemini no lee audio/webm (lo que graba Chrome por defecto): el navegador lo
+  // convierte a WAV antes de subirlo, y aquí se avisa si algo se cuela.
+  if (!STT_MIME_OK.has(mime)) {
+    throw new VoiceError('BAD_MIME', `Gemini no acepta ${mime}. Usa WAV, MP3 u OGG.`, 415);
+  }
+
+  const res = await fetchImpl(GEMINI_STT_URL(GEMINI_STT_MODEL), {
+    method: 'POST',
+    headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{
+        parts: [
+          { text: `Transcribe literalmente este audio en ${lang === 'es' ? 'español' : lang}. Devuelve solo el texto dictado, sin comillas, sin comentarios y sin describir el audio.` },
+          { inline_data: { mime_type: mime, data: buffer.toString('base64') } },
+        ],
+      }],
+      generationConfig: { temperature: 0, maxOutputTokens: 512 },
+    }),
+  });
+  if (!res.ok) {
+    let detail = '';
+    const body = await res.text();
+    try {
+      detail = JSON.parse(body)?.error?.message || '';
+    } catch {
+      detail = body.slice(0, 200);
+    }
+    throw geminiError(res, res.status, detail, 'transcripción');
+  }
+  const data = await res.json();
+  const text = (data?.candidates?.[0]?.content?.parts || [])
+    .map((part) => part.text || '')
+    .join(' ')
+    .replace(/^["'«»\s]+|["'«»\s]+$/g, '')
+    .trim();
+  if (!text) throw new VoiceError('EMPTY_TRANSCRIPT', 'No se entendió el audio. Habla más cerca del micrófono.', 422);
+  return { text, model: GEMINI_STT_MODEL };
+}
+
 module.exports = {
   VoiceError,
   resolveVoiceKey,
+  transcribeGemini,
+  GEMINI_STT_MODEL,
   cloneVoice,
   synthesize,
   synthesizeGemini,

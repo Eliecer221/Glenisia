@@ -347,14 +347,27 @@
           return;
         }
         micBtn.classList.add('transcribing');
+        micBtn.title = 'Pasando tu voz a texto…';
+        const geminiKey = (localStorage.getItem('glenis.key.gemini') || '').trim();
         try {
-          const text = await voz.transcribe(blob, { headers: providerHeaders(), lang: 'es' });
+          let text = '';
+          if (geminiKey && voz.transcribeNatural) {
+            text = await voz.transcribeNatural(blob, { key: geminiKey, lang: 'es' });
+          } else {
+            text = await voz.transcribe(blob, { headers: providerHeaders(), lang: 'es' });
+          }
           inputEl.value = text;
           autoGrow();
-          inputEl.focus();
+          if (text.trim()) {
+            inputEl.value = '';
+            autoGrow();
+            sendMessage(text);
+          } else {
+            inputEl.focus();
+          }
         } catch (err) {
           const hint = err.code === 'NO_KEY' || err.code === 'STT_PROVIDER'
-            ? ' Revisa la clave y usa un proveedor con Whisper (Groq, OpenAI, Together).'
+            ? ' Pega tu clave gratuita de Gemini en la consola («Voz natural») o usa un proveedor con Whisper.'
             : '';
           chatNotice(err.message + hint);
         } finally {
@@ -368,8 +381,8 @@
   function setupSpeechRecognition() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
-      micBtn.disabled = true;
-      micBtn.title = 'Tu navegador no soporta dictado por voz';
+      // Sin dictado nativo (iPhone) el botón sigue vivo: graba y transcribe.
+      micBtn.title = 'Hablar: graba y pasa tu voz a texto';
       return;
     }
     recognition = new SR();
@@ -1510,8 +1523,7 @@ No inventes archivos, funciones ni APIs que no existan en el proyecto descrito. 
       return;
     }
     if (!recognition) {
-      chatNotice('Este navegador no dicta por voz. En Android usa Chrome; si estás en iPhone, escribe el mensaje: Safari no trae reconocimiento de voz para webs.');
-      micBtn.disabled = true;
+      dictateWithRecording();
       return;
     }
     try {
