@@ -10,6 +10,10 @@ const ALLOWED_HOSTS = new Set([
   'api.deepseek.com',
   'api.x.ai',
   'api.cerebras.ai',
+  'generativelanguage.googleapis.com',
+  'router.huggingface.co',
+  'localhost',
+  '127.0.0.1',
 ]);
 
 const DEFAULT_CONN = {
@@ -54,8 +58,12 @@ function resolveConnection(headers = {}) {
   if (!rawBase && !rawKey) return { ...DEFAULT_CONN, custom: false };
 
   if (!rawBase) throw new LLMError('Falta la URL base del proveedor en Ajustes.', { status: 400, code: 'BAD_PROVIDER' });
-  if (!/^https:\/\//i.test(rawBase)) {
-    throw new LLMError('La URL base debe empezar por https://', { status: 400, code: 'BAD_PROVIDER' });
+  const isLoopback = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i.test(rawBase);
+  if (!/^https:\/\//i.test(rawBase) && !isLoopback) {
+    throw new LLMError(
+      'La URL base debe empezar por https:// (solo se permite http:// en localhost).',
+      { status: 400, code: 'BAD_PROVIDER' },
+    );
   }
   let url;
   try {

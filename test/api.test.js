@@ -304,3 +304,29 @@ test('órbita: predice el paso sobre la estación y el eclipse', async () => {
   assert.ok(power.eclipseFraction >= 0 && power.eclipseFraction <= 1);
   assert.ok(power.sunlitMinutesPerOrbit > 0);
 });
+
+test('proveedores: lista presets reales sin claves', async () => {
+  const res = await fetch(`${base}/api/providers`);
+  assert.equal(res.status, 200);
+  const { providers } = await res.json();
+  assert.ok(providers.length >= 6);
+  const groq = providers.find((p) => p.id === 'groq');
+  assert.match(groq.baseUrl, /^https:\/\/api\.groq\.com/);
+  assert.ok(groq.models.length >= 1);
+  // Los "keyHint" son marcadores de posición, nunca claves reales.
+  for (const provider of providers) {
+    assert.ok(
+      provider.keyHint === 'sin clave' || provider.keyHint.includes('...'),
+      'keyHint debe ser un marcador: ' + provider.keyHint,
+    );
+  }
+});
+
+test('repo: valida el formato y rechaza rutas raras', async () => {
+  const bad = await fetch(`${base}/api/repo?name=esto-no-es-un-repo`);
+  assert.equal(bad.status, 400);
+  const traversal = await fetch(`${base}/api/repo?name=${encodeURIComponent('../../etc/passwd')}`);
+  assert.equal(traversal.status, 400);
+  const empty = await fetch(`${base}/api/repo`);
+  assert.equal(empty.status, 400);
+});

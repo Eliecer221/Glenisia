@@ -757,3 +757,63 @@ button { cursor: pointer; }
 .log-list li .log-status.denied { color: var(--error); }
 
 .db-grid .entry-empty { grid-column: 1 / -1; }
+
+/* ---------- Agente y proveedores ---------- */
+
+.preset-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+.preset-pill {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--outline-variant);
+  background: var(--s-lowest);
+  font-size: 12px;
+  color: var(--on-surface);
+  transition: border-color 120ms ease-out, background 120ms ease-out;
+}
+.preset-pill:hover { border-color: var(--primary); }
+.preset-pill.active { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+
+.agent-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 8px 0; }
+.agent-box {
+  background: var(--s);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+.agent-box h4 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--on-surface-variant); margin: 0; }
+.agent-box a { color: var(--primary); text-decoration: none; }
+.agent-box a:hover { text-decoration: underline; }
+.agent-box .agent-item { display: flex; flex-direction: column; gap: 1px; }
+.agent-box .agent-meta { font-family: var(--font-mono); font-size: 10.5px; color: var(--on-surface-variant); }
+
+.agent-log {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--on-surface);
+  background: var(--s);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  margin: 6px 0;
+  white-space: pre-wrap;
+}
+.agent-diff {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  background: var(--s-lowest);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  margin: 6px 0;
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  color: var(--on-surface);
+}

@@ -4,7 +4,7 @@ const crypto = require('crypto');
 
 const MAX_ENTRIES = 500;
 const MAX_CONTENT = 20000;
-const COLLECTIONS = ['investigaciones_ia', 'notas', 'codigo_validado'];
+const COLLECTIONS = ['investigaciones_ia', 'propuestas_codigo', 'notas', 'codigo_validado'];
 const DEFAULT_COLLECTION = 'investigaciones_ia';
 
 function defaultFile() {

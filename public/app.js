@@ -595,6 +595,231 @@ No inventes cifras, fechas, nombres ni fuentes. Si algo no lo sabes, escribe "no
     await refreshOrbit();
   }
 
+  /* ---------- Agente de ingeniería ---------- */
+
+  const agent = { repo: null, proposal: '', task: '' };
+
+  function agentStatus(text, kind) {
+    const el = $('#agent-repo-status');
+    el.className = 'modal-hint' + (kind ? ' ' + kind : '');
+    el.textContent = text;
+  }
+
+  function renderRepo(data) {
+    const body = $('#agent-repo-body');
+    body.innerHTML = '';
+
+    if (!data.found) {
+      agentStatus(data.message || 'No se pudo leer el repositorio.', 'bad');
+      return;
+    }
+
+    agent.repo = data.repo;
+    agentStatus(
+      data.repo.fullName + ' · rama ' + data.repo.defaultBranch +
+      ' · último push ' + new Date(data.repo.pushedAt).toLocaleString('es-ES') +
+      (data.cached ? ' (caché 60 s)' : ''),
+      'ok',
+    );
+
+    const commits = document.createElement('div');
+    commits.className = 'agent-box';
+    commits.innerHTML = '<h4>Últimos commits</h4>';
+    if (!data.commits.length) commits.innerHTML += '<span class="agent-meta">Sin commits visibles.</span>';
+    for (const commit of data.commits) {
+      const item = document.createElement('div');
+      item.className = 'agent-item';
+      item.innerHTML =
+        '<a href="' + escapeHtml(commit.url) + '" target="_blank" rel="noopener noreferrer">' +
+        escapeHtml(commit.message) + '</a>' +
+        '<span class="agent-meta">' + escapeHtml(commit.sha + ' · ' + commit.author) + '</span>';
+      commits.appendChild(item);
+    }
+
+    const pulls = document.createElement('div');
+    pulls.className = 'agent-box';
+    pulls.innerHTML = '<h4>Pull requests abiertas</h4>';
+    if (!data.pulls.length) pulls.innerHTML += '<span class="agent-meta">Ninguna abierta.</span>';
+    for (const pull of data.pulls) {
+      const item = document.createElement('div');
+      item.className = 'agent-item';
+      item.innerHTML =
+        '<a href="' + escapeHtml(pull.url) + '" target="_blank" rel="noopener noreferrer">' +
+        escapeHtml('#' + pull.number + ' ' + pull.title) + '</a>' +
+        '<span class="agent-meta">' + escapeHtml(pull.user + (pull.draft ? ' · borrador' : '')) + '</span>';
+      pulls.appendChild(item);
+    }
+
+    body.appendChild(commits);
+    body.appendChild(pulls);
+  }
+
+  async function loadRepo(event) {
+    if (event) event.preventDefault();
+    const name = $('#agent-repo').value.trim();
+    if (!name) {
+      agentStatus('Escribe propietario/repositorio.', 'bad');
+      return;
+    }
+    agentStatus('Leyendo el repositorio en GitHub…');
+    try {
+      const res = await fetch('/api/repo?name=' + encodeURIComponent(name), { headers: { Accept: 'application/json' } });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'GitHub respondió ' + res.status + '.');
+      renderRepo(data);
+    } catch (err) {
+      agentStatus(err.message, 'bad');
+    }
+  }
+
+  function proposalPrompt(task) {
+    const repo = agent.repo || {};
+    return `Actúa como ingeniero de software senior. Repositorio: ${repo.fullName || '(sin leer)'}, rama ${repo.defaultBranch || 'main'}.
+
+Tarea: ${task}
+
+Responde en español con estas secciones y nada más:
+## Diagnóstico
+Qué hay que cambiar y por qué (2-4 frases).
+## Parche propuesto
+Un bloque \`\`\`diff unificado con el archivo y las líneas que cambian.
+## Pruebas
+Comandos exactos para verificarlo.
+## Riesgos
+Qué puede romper y cómo revertirlo.
+
+No inventes archivos, funciones ni APIs que no existan en el proyecto descrito. Si falta contexto, dilo.`;
+  }
+
+  function extractDiff(text) {
+    const match = text.match(/```diff\n([\s\S]*?)```/);
+    if (match) return match[1].trim();
+    const anyBlock = text.match(/```[a-z]*\n([\s\S]*?)```/);
+    return anyBlock ? anyBlock[1].trim() : text.trim();
+  }
+
+  async function generateProposal(event) {
+    event.preventDefault();
+    const task = $('#agent-task').value.trim();
+    const log = $('#agent-log');
+    const diff = $('#agent-diff');
+
+    if (task.length < 5) {
+      agentStatus('Describe la mejora con al menos 5 caracteres.', 'bad');
+      return;
+    }
+
+    agent.task = task;
+    log.hidden = false;
+    log.textContent = '> preparando contexto del repositorio\n';
+    diff.hidden = true;
+    $('#agent-copy').hidden = true;
+    $('#agent-save').hidden = true;
+
+    const started = Date.now();
+    try {
+      if (!agent.repo) await loadRepo();
+      log.textContent += '> modelo: ' + (state.status && state.status.provider ? state.status.provider.model : 'proveedor') + '\n';
+      log.textContent += '> generando propuesta…';
+
+      const text = await askText(proposalPrompt(task));
+      if (!text.trim()) throw new Error('El modelo devolvió una propuesta vacía.');
+
+      agent.proposal = text.trim();
+      log.textContent += '\n> listo en ' + ((Date.now() - started) / 1000).toFixed(1) + ' s · ' +
+        agent.proposal.split('\n').length + ' líneas';
+
+      diff.hidden = false;
+      diff.textContent = extractDiff(agent.proposal);
+      $('#agent-copy').hidden = false;
+      $('#agent-save').hidden = false;
+    } catch (err) {
+      log.textContent += '\n> error: ' + err.message;
+      agentStatus('No se pudo generar la propuesta: ' + err.message, 'bad');
+    }
+  }
+
+  async function copyProposal() {
+    if (!agent.proposal) return;
+    try {
+      await navigator.clipboard.writeText(agent.proposal);
+      agentStatus('Propuesta copiada al portapapeles.', 'ok');
+    } catch {
+      agentStatus('El navegador bloqueó el portapapeles: selecciona el texto y copia a mano.', 'bad');
+    }
+  }
+
+  async function saveProposal() {
+    if (!agent.proposal) return;
+    try {
+      const res = await fetch('/api/knowledge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topic: (agent.repo ? agent.repo.fullName + ': ' : '') + agent.task,
+          content: agent.proposal,
+          model: currentModelLabel(),
+          collection: 'propuestas_codigo',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'No se pudo guardar.');
+      agentStatus('Propuesta guardada en GlenisDB (colección propuestas_codigo).', 'ok');
+    } catch (err) {
+      agentStatus(err.message, 'bad');
+    }
+  }
+
+  async function openAgent() {
+    $('#agent').hidden = false;
+    if (!agent.repo) await loadRepo().catch(() => {});
+    $('#agent-task').focus();
+  }
+
+  function closeAgent() {
+    $('#agent').hidden = true;
+  }
+
+  /* ---------- Proveedores ---------- */
+
+  const presets = { loaded: false, list: [] };
+
+  async function loadPresets() {
+    if (presets.loaded) return;
+    try {
+      const res = await fetch('/api/providers', { headers: { Accept: 'application/json' } });
+      const data = await res.json();
+      presets.list = data.providers || [];
+      presets.loaded = true;
+      renderPresets();
+    } catch {
+      presets.loaded = false;
+    }
+  }
+
+  function renderPresets() {
+    const row = $('#preset-row');
+    row.innerHTML = '';
+    for (const provider of presets.list) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'preset-pill';
+      button.textContent = provider.label;
+      button.title = provider.free;
+      button.addEventListener('click', () => {
+        $('#cfg-base').value = provider.baseUrl;
+        $('#cfg-model').value = provider.models[0];
+        $('#cfg-key').placeholder = provider.keyHint;
+        document.querySelectorAll('.preset-pill').forEach((pill) => pill.classList.remove('active'));
+        button.classList.add('active');
+        const hint = $('#cfg-feedback');
+        hint.className = 'modal-hint';
+        hint.textContent = provider.label + ' · ' + provider.free + ' · modelos: ' + provider.models.join(', ');
+      });
+      row.appendChild(button);
+    }
+  }
+
   /* ---------- Envío ---------- */
 
   function historyPayload(systemPrompt) {
@@ -881,6 +1106,7 @@ No inventes cifras, fechas, nombres ni fuentes. Si algo no lo sabes, escribe "no
       ? 'Clave guardada en este navegador.'
       : 'Ahora usas el proveedor público sin clave (1 respuesta cada 45 s).';
     $('#settings').hidden = false;
+    loadPresets();
     $('#cfg-base').focus();
   }
 
@@ -907,14 +1133,18 @@ No inventes cifras, fechas, nombres ni fuentes. Si algo no lo sabes, escribe "no
     fb.className = 'modal-hint';
     fb.textContent = 'Probando conexión…';
     try {
+      const startedAt = Date.now();
       const res = await fetch('/api/check', {
         method: 'POST',
         headers: Object.assign({ 'Content-Type': 'application/json' }, providerHeaders()),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Error ' + res.status);
+      const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
+      const sample = data.sample ? ' · «' + String(data.sample).slice(0, 60) + '»' : '';
       fb.className = 'modal-hint ok';
-      fb.textContent = 'Conexión correcta con ' + data.provider + ' · ' + data.model + '.';
+      fb.textContent = 'Conexión correcta con ' + data.provider + ' · ' + data.model +
+        ' · ' + elapsed + ' s' + sample;
     } catch (err) {
       fb.className = 'modal-hint bad';
       fb.textContent = 'Falló: ' + err.message;
@@ -1011,6 +1241,13 @@ No inventes cifras, fechas, nombres ni fuentes. Si algo no lo sabes, escribe "no
   $('#btn-about').addEventListener('click', openAbout);
   $('#btn-about-2').addEventListener('click', openAbout);
   $('#btn-close-about').addEventListener('click', closeAbout);
+  $('#btn-agent').addEventListener('click', openAgent);
+  $('#btn-close-agent').addEventListener('click', closeAgent);
+  $('#agent-repo-form').addEventListener('submit', loadRepo);
+  $('#agent-task-form').addEventListener('submit', generateProposal);
+  $('#agent-copy').addEventListener('click', copyProposal);
+  $('#agent-save').addEventListener('click', saveProposal);
+  $('#agent').addEventListener('click', (event) => { if (event.target.id === 'agent') closeAgent(); });
   $('#btn-orbit').addEventListener('click', openOrbit);
   $('#btn-close-orbit').addEventListener('click', closeOrbit);
   $('#orbit-form').addEventListener('submit', deploySatellite);
@@ -1054,6 +1291,7 @@ No inventes cifras, fechas, nombres ni fuentes. Si algo no lo sabes, escribe "no
       closeSettings();
       closeLearn();
       closeOrbit();
+      closeAgent();
       if (state.busy && state.controller) state.controller.abort();
     }
   });
