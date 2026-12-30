@@ -197,3 +197,30 @@ El botón **Satélites** abre un simulador orbital con física real, no una anim
 | DELETE | `/api/orbit/:id` | Quita un satélite |
 
 Límites explícitos: máximo 8 satélites en memoria (se reinician con el servicio) y una lista blanca de acciones. Cualquier otra orden se rechaza con `403` y queda registrada: **no existe canal hacia satélites ni hardware real**, y la interfaz lo dice en cada tarjeta con la etiqueta `SIMULACIÓN`.
+
+## Motores de IA en la nube (BYOK)
+
+Ajustes muestra los proveedores compatibles con la API de OpenAI. Un clic rellena URL y modelo:
+
+| Proveedor | Endpoint | Modelos por defecto |
+| --- | --- | --- |
+| Groq Cloud | `api.groq.com/openai/v1/chat/completions` | `llama-3.3-70b-versatile`, `llama-3.1-8b-instant` |
+| OpenRouter | `openrouter.ai/api/v1/chat/completions` | `meta-llama/llama-3.3-70b-instruct:free`, `deepseek/deepseek-chat-v3-0324:free` |
+| Google Gemini | `generativelanguage.googleapis.com/v1beta/openai/...` | `gemini-2.0-flash`, `gemini-1.5-flash` |
+| Hugging Face | `router.huggingface.co/v1/chat/completions` | `meta-llama/Llama-3.3-70B-Instruct` |
+| Together AI | `api.together.xyz/v1/chat/completions` | `meta-llama/Llama-3.3-70B-Instruct-Turbo` |
+| Cerebras | `api.cerebras.ai/v1/chat/completions` | `llama-3.3-70b` |
+| Ollama local | `http://localhost:11434/v1/chat/completions` | `llama3.2`, `qwen2.5` |
+| Gratis público | `text.pollinations.ai/openai` | `openai` (1 respuesta / 45 s) |
+
+`GET /api/providers` devuelve esta lista (sin claves). La clave se guarda solo en `localStorage` y viaja en cabeceras `x-glenis-*` hasta el servidor, que la usa y no la registra. El servidor mantiene una lista blanca de hosts y solo acepta `http://` en `localhost`, para que nadie use la app como proxy hacia una IP interna. «Probar conexión» hace una llamada real y muestra modelo, latencia y muestra de respuesta.
+
+## Agente de ingeniería (solo lectura sobre el repositorio)
+
+El botón **Agente** consulta la API pública de GitHub y muestra datos reales:
+
+- `GET /api/repo?name=propietario/repositorio` → repositorio, rama por defecto, últimos 5 commits y pull requests abiertas (caché de 60 s; `GITHUB_TOKEN` opcional en el servidor para más cuota).
+
+Con la tarea escrita, el modelo devuelve diagnóstico, parche en formato diff, pruebas y riesgos. La propuesta se puede copiar o guardar en GlenisDB (`propuestas_codigo`).
+
+Alcance explícito: **no escribe en el repositorio, no crea ramas ni fusiona pull requests**. Fusionar requiere credenciales con permiso de escritura y eso no se expone en el navegador; la interfaz no simula esa acción.

@@ -14,6 +14,8 @@ const {
 const { Memory } = require('./memory');
 const { Knowledge } = require('./knowledge');
 const { OrbitConstellation } = require('./orbit');
+const { listProviders } = require('./providers');
+const { repoStatus } = require('./repo');
 const { MODES, normalizeMode } = require('./prompts');
 const { validateChat, validateSession, ValidationError } = require('./validate');
 
@@ -104,6 +106,19 @@ function createApp({ memory = new Memory(), knowledge = new Knowledge(), orbit =
       provider: info,
       direct: PUBLIC_PROVIDER_ORIGINS.some((origin) => info.baseUrl.startsWith(origin)),
     });
+  });
+
+  app.get('/api/providers', (req, res) => {
+    res.json({ providers: listProviders() });
+  });
+
+  app.get('/api/repo', async (req, res, next) => {
+    try {
+      const status = await repoStatus(String(req.query.name || ''));
+      res.json(status);
+    } catch (err) {
+      next(err);
+    }
   });
 
   app.post('/api/check', chatLimiter, async (req, res, next) => {

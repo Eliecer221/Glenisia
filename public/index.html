@@ -46,6 +46,7 @@
         <span id="status-pill" class="pill" title="Estado del servidor">
           <span class="dot"></span><span id="status-text">Conectando…</span>
         </span>
+        <button id="btn-agent" class="ghost" type="button" title="Agente: lee tu repositorio y propone parches">Agente</button>
         <button id="btn-orbit" class="ghost" type="button" title="Constelación simulada: órbita, pasos y eclipses">Satélites</button>
         <button id="btn-learn" class="ghost" type="button" title="Auto-desarrollo: investigar y guardar en la base propia">Aprender</button>
         <button id="btn-export" class="ghost" type="button" title="Descargar conversación">Exportar</button>
@@ -106,7 +107,8 @@
   <div id="settings" class="modal" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <h3 id="settings-title">Conectar tu proveedor de IA</h3>
-      <p class="modal-hint">Por defecto Glenis usa un proveedor público sin clave, limitado a 1 respuesta cada 45 s. Con tu propia clave (OpenAI, Groq, OpenRouter, Abliteration u otro compatible) obtienes respuestas rápidas e ilimitadas. La clave se guarda solo en este navegador y se envía al servidor únicamente para reenviarla al proveedor.</p>
+      <p class="modal-hint">Por defecto Glenis usa un proveedor público sin clave, limitado a 1 respuesta cada 45 s. Con tu propia clave (Groq, OpenRouter, Gemini, Hugging Face, Together, Cerebras, Ollama u otro compatible) obtienes respuestas rápidas e ilimitadas. La clave se guarda solo en este navegador y se envía al servidor únicamente para reenviarla al proveedor.</p>
+      <div class="preset-row" id="preset-row"></div>
       <label class="field">
         <span>URL base</span>
         <input id="cfg-base" type="url" placeholder="https://api.openai.com/v1" spellcheck="false" />
@@ -136,10 +138,38 @@
         <li><b>Real:</b> chat con un modelo de lenguaje real, respuesta en streaming, memoria del hilo, modos de respuesta, dictado y lectura por voz del navegador, exportación de la conversación.</li>
         <li><b>Real:</b> backend Node.js/Express con límites de uso, validación de entrada, cabeceras de seguridad y endpoints <code>/healthz</code> y <code>/api/status</code>.</li>
         <li><b>No real:</b> satélites propios, armas, “modo dios”, auto-replicación o intrusión en sistemas. Eso era ficción del texto original y no está implementado; además sería ilegal y peligroso.</li>
+        <li><b>Agente:</b> lee tu repositorio público y propone parches con pruebas; no escribe ni fusiona nada porque eso exige permisos de escritura que no se guardan aquí.</li>
         <li><b>Simulación honesta:</b> el botón Satélites calcula órbitas reales (Kepler, vis-viva, eclipse, pasos sobre una estación) con matemática verificable, pero no contacta ningún satélite ni hardware.</li>
         <li><b>Configurable:</b> puedes apuntar la app a OpenAI, Groq u otro proveedor compatible con OpenAI usando variables de entorno (<code>GLENIS_BASE_URL</code>, <code>GLENIS_MODEL</code>, <code>GLENIS_API_KEY</code>).</li>
       </ul>
       <button id="btn-close-about" class="primary" type="button">Entendido</button>
+    </div>
+  </div>
+
+  <div id="agent" class="modal" hidden>
+    <div class="modal-card wide" role="dialog" aria-modal="true" aria-labelledby="agent-title">
+      <h3 id="agent-title">Agente de ingeniería</h3>
+      <p class="modal-hint">
+        Glenis lee el estado público de tu repositorio (commits y pull requests abiertas) y propone un parche con su plan de pruebas.
+        No escribe en el repositorio, no crea ramas y no fusiona nada: la propuesta la aplicas tú o un agente con permisos.
+      </p>
+      <form id="agent-repo-form" class="learn-form">
+        <input id="agent-repo" type="text" placeholder="propietario/repositorio" spellcheck="false" value="Eliecer221/Glenisia" />
+        <button class="ghost" type="submit">Leer repositorio</button>
+      </form>
+      <p id="agent-repo-status" class="modal-hint" role="status"></p>
+      <div id="agent-repo-body" class="agent-columns"></div>
+      <form id="agent-task-form" class="learn-form">
+        <input id="agent-task" type="text" placeholder="Mejora a implementar…" maxlength="200" spellcheck="false" />
+        <button class="primary" type="submit">Generar propuesta</button>
+      </form>
+      <p id="agent-log" class="agent-log" hidden></p>
+      <pre id="agent-diff" class="agent-diff" hidden></pre>
+      <div class="modal-actions">
+        <button id="agent-copy" class="ghost" type="button" hidden>Copiar propuesta</button>
+        <button id="agent-save" class="ghost" type="button" hidden>Guardar en GlenisDB</button>
+      </div>
+      <button id="btn-close-agent" class="link modal-close" type="button">Cerrar</button>
     </div>
   </div>
 
