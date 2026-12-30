@@ -6,6 +6,13 @@ const store = {
 
 let lastResult = null;
 
+function providerHint(message) {
+  if (/503|502|504|402|429|l[ií]mite|proveedor/i.test(message)) {
+    return message + ' Abre Ajustes y usa tu propia clave para no depender del proveedor público.';
+  }
+  return message;
+}
+
 function note(text, kind) {
   const node = $('#dev-note');
   node.textContent = text;
@@ -118,7 +125,7 @@ async function generate() {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      note(data.error || ('El servidor respondió ' + res.status + '.'), 'error');
+      note(providerHint(data.error || ('El servidor respondió ' + res.status + '.')), 'error');
       status('Error', 'error');
       $('#dev-meta').textContent = 'sin generar';
       return;
