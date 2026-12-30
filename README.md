@@ -221,6 +221,8 @@ El botón **Agente** consulta la API pública de GitHub y muestra datos reales:
 
 - `GET /api/repo?name=propietario/repositorio` → repositorio, rama por defecto, últimos 5 commits y pull requests abiertas (caché de 60 s; `GITHUB_TOKEN` opcional en el servidor para más cuota).
 
+Antes de pedir la propuesta, el panel busca en el árbol del repositorio los archivos que menciona la tarea (por ejemplo «orbit.js»), descarga hasta dos y los mete en el prompt, así el diff apunta a código real y no a un proyecto imaginario. La línea `> contexto:` del registro muestra qué archivos entraron.
+
 Con la tarea escrita, el modelo devuelve diagnóstico, parche en formato diff, pruebas y riesgos. La propuesta se puede copiar o guardar en GlenisDB (`propuestas_codigo`).
 
 Alcance explícito: **no escribe en el repositorio, no crea ramas ni fusiona pull requests**. Fusionar requiere credenciales con permiso de escritura y eso no se expone en el navegador; la interfaz no simula esa acción.

@@ -752,9 +752,62 @@ No inventes cifras, fechas, nombres ni fuentes. Si algo no lo sabes, escribe "no
     }
   }
 
-  function proposalPrompt(task) {
+  // Trae del repositorio los archivos que menciona la tarea para que la
+  // propuesta hable del código real y no de un proyecto imaginario.
+  async function fetchRepoSources(repoName, task) {
+    const ghBase = 'https://api.github.com';
+    const headers = { Accept: 'application/vnd.github+json' };
     const repo = agent.repo || {};
+    const branch = repo.defaultBranch || 'main';
+
+    const treeRes = await fetch(
+      ghBase + '/repos/' + repoName + '/git/trees/' + encodeURIComponent(branch) + '?recursive=1',
+      { headers },
+    );
+    if (!treeRes.ok) return { files: [], reason: 'árbol de archivos no disponible' };
+    const tree = await treeRes.json();
+    const paths = (tree.tree || [])
+      .filter((node) => node.type === 'blob')
+      .map((node) => node.path)
+      .filter((path) => /\.(js|mjs|cjs|html|css|json|md)$/i.test(path))
+      .filter((path) => !/node_modules|package-lock|\.min\./i.test(path));
+
+    const words = (task.toLowerCase().match(/[a-záéíóúñ]{4,}/g) || []).slice(0, 12);
+    const ranked = paths
+      .map((path) => ({
+        path,
+        score: words.filter((word) => path.toLowerCase().includes(word)).length,
+      }))
+      .sort((a, b) => b.score - a.score);
+
+    const chosen = ranked.filter((item) => item.score > 0).slice(0, 2).map((item) => item.path);
+    const files = [];
+    for (const path of chosen) {
+      const fileRes = await fetch(
+        ghBase + '/repos/' + repoName + '/contents/' + path + '?ref=' + encodeURIComponent(branch),
+        { headers },
+      );
+      if (!fileRes.ok) continue;
+      const payload = await fileRes.json();
+      if (!payload.content) continue;
+      const bytes = Uint8Array.from(atob(payload.content.replace(/\n/g, '')), (c) => c.charCodeAt(0));
+      files.push({ path, text: new TextDecoder().decode(bytes).slice(0, 3500) });
+    }
+    return { files, others: ranked.slice(chosen.length, chosen.length + 5).map((item) => item.path) };
+  }
+
+  function proposalPrompt(task, sources) {
+    const repo = agent.repo || {};
+    const context = sources && sources.files && sources.files.length
+      ? sources.files
+          .map((file) => '--- ' + file.path + ' ---\n' + file.text)
+          .join('\n\n')
+      : '(sin archivos del repositorio; si falta contexto, dilo en vez de inventarlo)';
+
     return `Actúa como ingeniero de software senior. Repositorio: ${repo.fullName || '(sin leer)'}, rama ${repo.defaultBranch || 'main'}.
+
+Archivos reales del proyecto:
+${context}
 
 Tarea: ${task}
 
@@ -802,7 +855,19 @@ No inventes archivos, funciones ni APIs que no existan en el proyecto descrito. 
       log.textContent += '> modelo: ' + (state.status && state.status.provider ? state.status.provider.model : 'proveedor') + '\n';
       log.textContent += '> generando propuesta…';
 
-      const text = await askText(proposalPrompt(task));
+      let sources = { files: [] };
+      try {
+        sources = await fetchRepoSources($('#agent-repo').value.trim(), task);
+        if (sources.files.length) {
+          log.textContent += '\n> contexto: ' + sources.files.map((f) => f.path).join(', ');
+        } else {
+          log.textContent += '\n> contexto: sin archivos coincidentes';
+        }
+      } catch {
+        log.textContent += '\n> contexto: no se pudo leer el árbol del repositorio';
+      }
+
+      const text = await askText(proposalPrompt(task, sources));
       if (!text.trim()) throw new Error('El modelo devolvió una propuesta vacía.');
 
       agent.proposal = text.trim();
