@@ -339,3 +339,13 @@ test('el HTML versiona app.js para que el navegador no use caché vieja', async 
   const asset = await fetch(`${base}/app.js?v=${match[1]}`);
   assert.equal(asset.status, 200);
 });
+
+test('la consola interactiva se sirve con assets versionados', async () => {
+  const res = await fetch(`${base}/consola`);
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /consola\.js\?v=[a-f0-9]{10}/);
+  assert.match(html, /consola\.css\?v=[a-f0-9]{10}/);
+  assert.ok(!html.includes('__ASSET_VERSION__'), 'no debe quedar el marcador sin sustituir');
+  assert.ok(html.includes('id="emotion-chips"'));
+});

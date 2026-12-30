@@ -1408,6 +1408,12 @@ No inventes archivos, funciones ni APIs que no existan en el proyecto descrito. 
     }
   });
   $('#btn-learn').addEventListener('click', openLearn);
+
+  // Enlaces del tipo /?panel=orbit abren el panel correspondiente al cargar.
+  const deepPanel = new URLSearchParams(location.search).get('panel');
+  if (deepPanel === 'orbit') openOrbit();
+  if (deepPanel === 'aprender') openLearn();
+  if (deepPanel === 'agent') openAgent();
   $('#btn-close-learn').addEventListener('click', closeLearn);
   $('#learn-form').addEventListener('submit', runResearch);
   $('#learn').addEventListener('click', (event) => { if (event.target.id === 'learn') closeLearn(); });

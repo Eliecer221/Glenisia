@@ -6,12 +6,31 @@ Asistente de inteligencia artificial real, con respuesta en streaming, memoria d
 ![node](https://img.shields.io/badge/node-%3E%3D20-5eead4?style=flat-square)
 ![tests](https://img.shields.io/badge/tests-11%20passing-60a5fa?style=flat-square)
 
+## Consola interactiva (`/consola.html`)
+
+Página aparte, con el mismo sistema de diseño, para probar el motor sin escribir en el chat:
+
+| Zona | Qué hace de verdad |
+| --- | --- |
+| Expresión facial | Seis emociones dibujadas en SVG; el tono elegido se envía en el prompt de cada mensaje |
+| Voz | `speechSynthesis` del navegador lee la respuesta; el botón recuerda el estado en `localStorage` |
+| Motores | Los ocho proveedores salen de `/api/providers`; al elegir uno se rellenan endpoint y modelos |
+| Guardar y probar | Llama a `/api/check`, que hace una petición real y devuelve modelo, muestra y latencia |
+| Prueba en vivo | Pregunta al motor activo y mide la latencia en el navegador (directo si no hay clave, proxy si la hay) |
+| Telemetría | `/api/status`: estado, sesiones del servidor y tiempo en línea |
+| Backend | Lista de rutas reales de esta app con botón de copiar |
+
+La expresión es una ilustración; la app no tiene cámara ni biométricos, y lo dice en la propia tarjeta.
+
 ## Qué es real y qué no
 
 | Función | Estado |
 | --- | --- |
 | Chat con un modelo de lenguaje real (streaming SSE) | Implementado |
 | Memoria del hilo por sesión (servidor + navegador) | Implementado |
+| Consola con expresión facial, voz y prueba por proveedor | Implementado (`/consola.html`) |
+| Rostro con cámara o reconocimiento de emociones reales | No existe: la expresión es una ilustración SVG |
+| Voz neuronal propia | No: usa `speechSynthesis` del navegador |
 | Modos Asistente / Código / Creativo / Preciso | Implementado |
 | Dictado por voz y lectura en voz alta (Web Speech API) | Implementado |
 | Copiar bloques de código, exportar conversación en Markdown | Implementado |
