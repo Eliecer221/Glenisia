@@ -5,7 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Glenis IA</title>
   <meta name="description" content="Glenis IA: asistente de inteligencia artificial con streaming, memoria, voz y modo código." />
-  <meta name="theme-color" content="#0b0f1a" />
+  <meta name="theme-color" content="#0F1510" />
+  <meta name="color-scheme" content="dark light" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=DM+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap"
+    rel="stylesheet"
+  />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
@@ -18,16 +25,16 @@
           <svg viewBox="0 0 40 40" width="34" height="34">
             <defs>
               <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#5eead4" />
-                <stop offset="55%" stop-color="#60a5fa" />
-                <stop offset="100%" stop-color="#a78bfa" />
+                <stop offset="0%" stop-color="#79DB8D" />
+                <stop offset="55%" stop-color="#4EDEA3" />
+                <stop offset="100%" stop-color="#10B981" />
               </linearGradient>
             </defs>
             <circle cx="20" cy="20" r="17" fill="none" stroke="url(#g1)" stroke-width="2.2" />
             <circle cx="20" cy="20" r="6.5" fill="url(#g1)" />
-            <circle cx="20" cy="6.5" r="2.4" fill="#5eead4" />
-            <circle cx="32.5" cy="26" r="2.4" fill="#60a5fa" />
-            <circle cx="7.5" cy="26" r="2.4" fill="#a78bfa" />
+            <circle cx="20" cy="6.5" r="2.4" fill="#79DB8D" />
+            <circle cx="32.5" cy="26" r="2.4" fill="#4EDEA3" />
+            <circle cx="7.5" cy="26" r="2.4" fill="#10B981" />
           </svg>
         </span>
         <div class="brand-text">
@@ -40,6 +47,7 @@
           <span class="dot"></span><span id="status-text">Conectando…</span>
         </span>
         <button id="btn-export" class="ghost" type="button" title="Descargar conversación">Exportar</button>
+        <button id="btn-theme" class="ghost" type="button" title="Cambiar tema claro u oscuro" aria-label="Cambiar tema">Tema</button>
         <button id="btn-settings" class="ghost" type="button" title="Ajustes del proveedor de IA">Ajustes</button>
         <button id="btn-about" class="ghost" type="button" title="Qué es real y qué no">Acerca de</button>
         <button id="btn-new" class="primary" type="button">Nueva charla</button>

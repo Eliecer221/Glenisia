@@ -416,6 +416,26 @@
     }
   }
 
+  /* ---------- Tema ---------- */
+
+  const THEME_KEY = 'glenis.theme';
+
+  function applyTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem(THEME_KEY, theme); } catch { /* almacenamiento bloqueado */ }
+    const btn = $('#btn-theme');
+    if (btn) btn.textContent = theme === 'light' ? 'Modo oscuro' : 'Modo claro';
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'light' ? '#F6FBF2' : '#0F1510');
+  }
+
+  function initTheme() {
+    let saved = null;
+    try { saved = localStorage.getItem(THEME_KEY); } catch { /* almacenamiento bloqueado */ }
+    const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+    applyTheme(saved === 'light' || saved === 'dark' ? saved : (prefersLight ? 'light' : 'dark'));
+  }
+
   /* ---------- Acciones ---------- */
 
   function newChat() {
@@ -585,6 +605,9 @@
     persist();
   });
 
+  $('#btn-theme').addEventListener('click', () => {
+    applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+  });
   $('#btn-new').addEventListener('click', newChat);
   $('#btn-export').addEventListener('click', exportConversation);
   $('#btn-about').addEventListener('click', openAbout);
@@ -609,6 +632,7 @@
   /* ---------- Init ---------- */
 
   loadState();
+  initTheme();
   document.querySelectorAll('.mode').forEach((b) => b.classList.toggle('active', b.dataset.mode === state.mode));
   ttsBtn.setAttribute('aria-pressed', String(state.tts));
   setupSpeechRecognition();

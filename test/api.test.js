@@ -139,3 +139,10 @@ test('api/check valida la configuracion del proveedor', async () => {
   });
   assert.equal(res.status, 400);
 });
+
+test('la CSP permite las fuentes tipograficas del diseno', async () => {
+  const res = await fetch(`${base}/`);
+  const csp = res.headers.get('content-security-policy') || '';
+  assert.match(csp, /fonts\.googleapis\.com/);
+  assert.match(csp, /fonts\.gstatic\.com/);
+});

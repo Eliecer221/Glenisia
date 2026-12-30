@@ -15,6 +15,7 @@ Asistente de inteligencia artificial real, con respuesta en streaming, memoria d
 | Modos Asistente / Código / Creativo / Preciso | Implementado |
 | Dictado por voz y lectura en voz alta (Web Speech API) | Implementado |
 | Copiar bloques de código, exportar conversación en Markdown | Implementado |
+| Tema claro y oscuro con la paleta Material 3 verde | Implementado |
 | Endpoints `/healthz`, `/api/status`, `/api/chat`, `/api/check`, `/api/reset`, `/api/history` | Implementado |
 | Límites de uso, validación de entrada, cabeceras de seguridad | Implementado |
 | Clave propia (BYOK) para OpenAI, Groq, OpenRouter, Abliteration y otros compatibles | Implementado |
@@ -126,6 +127,24 @@ src/validate.js      validación de entrada
 public/              interfaz (HTML, CSS y JS sin dependencias)
 test/api.test.js     pruebas de API y memoria
 ```
+
+## Diseño
+
+Sistema visual basado en Material 3 con paleta verde, en `public/styles.css`:
+
+| Token | Oscuro | Claro |
+| --- | --- | --- |
+| Fondo | `#0F1510` | `#F6FBF2` |
+| Superficie baja | `#181D17` | `#F0F5EC` |
+| Primario | `#79DB8D` | `#00652C` |
+| Contenedor primario | `#15803D` | `#15803D` |
+| Secundario | `#4EDEA3` | `#006C49` |
+| Acento | `#10B981` | `#10B981` |
+| Error | `#FFB4AB` | `#BA1A1A` |
+
+Tipografías: **Space Grotesk** (títulos), **DM Sans** (texto), **IBM Plex Mono** (código y metadatos). Radios 6/12/16/24 px, transiciones de 120 a 280 ms con `cubic-bezier(0.2, 0, 0, 1)`. El botón **Modo claro / Modo oscuro** guarda la preferencia en el navegador; sin preferencia se respeta la del sistema.
+
+La CSP permite `fonts.googleapis.com` y `fonts.gstatic.com` para esas tipografías; el resto sigue restringido a `'self'`.
 
 ## Seguridad
 
