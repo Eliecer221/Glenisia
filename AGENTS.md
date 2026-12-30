@@ -22,7 +22,10 @@ npm test           # node --test (20 pruebas)
 | `src/orbit.js` | Simulador orbital: Kepler, vis-viva, eclipse, pasos |
 | `src/providers.js` | Catálogo de proveedores compatibles OpenAI (sin claves) |
 | `src/repo.js` | Lectura pública de GitHub: rama, commits y PRs abiertas |
-| `public/` | UI (HTML, CSS con tokens Material 3, JS sin dependencias) |
+| `public/index.html` | Chat: streaming, modos, paneles (agente, satélites, aprender) |
+| `public/consola.html` | Consola interactiva: expresión, voz, motores, prueba en vivo |
+| `public/consola.js` | Emociones SVG, `speechSynthesis`, `/api/check` y llamada real al motor |
+| `public/styles.css` | Tokens Material 3 verde, claro y oscuro |
 
 ## Reglas del proyecto
 
@@ -30,5 +33,7 @@ npm test           # node --test (20 pruebas)
 - El proveedor público (`text.pollinations.ai`) tiene límite de 1 respuesta/45 s por IP: la app usa **modo directo** desde el navegador (`/api/config`) y cae al proxy del servidor si falla.
 - Los estáticos HTML/JS/CSS se sirven con `Cache-Control: no-cache`, pero eso no basta para navegadores con la copia vieja: el shell se genera en `/` y `/index.html` sustituyendo `__ASSET_VERSION__` por un hash de `app.js` y `styles.css`. Si tocas el HTML, mantén esos marcadores.
 - La cuota anónima de GitHub y del proveedor público es por IP, y los datacenter de Render la comparten: cuando el servidor recibe `rate_limited`, el panel del agente consulta `api.github.com` desde el navegador con la IP del visitante (CSP `connect-src` incluye ese host solo para lecturas).
+- La consola y el chat comparten `glenis.provider` en `localStorage`: cambiar el motor en una página cambia la otra. La consola guarda además `glenis.emotion`.
+- `/?panel=orbit|aprender|agent` abre el panel al cargar; si añades paneles nuevos, amplía ese mapa en `public/app.js`.
 - El agente nunca escribe en el repositorio: propone un diff y el usuario lo aplica. Fusionar exigiría exponer un token con escritura en el navegador, y eso no se hace.
 - Persistencia: `GLENIS_DATA_DIR` para el JSON de GlenisDB (en Render gratis el disco es efímero).
