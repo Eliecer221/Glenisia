@@ -1,0 +1,248 @@
+const path = require('path');
+const express = require('express');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+
+const {
+  chatOnce,
+  streamChat,
+  providerInfo,
+  checkProvider,
+  resolveConnection,
+  LLMError,
+} = require('./llm');
+const { Memory } = require('./memory');
+const { MODES, normalizeMode } = require('./prompts');
+const { validateChat, validateSession, ValidationError } = require('./validate');
+
+const VERSION = require('../package.json').version;
+
+function createApp({ memory = new Memory() } = {}) {
+  const app = express();
+  const startedAt = Date.now();
+  const stats = { requests: 0, messages: 0, errors: 0, lastError: null, lastLatencyMs: null };
+
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        useDefaults: true,
+        directives: {
+          'default-src': ["'self'"],
+          'script-src': ["'self'"],
+          'style-src': ["'self'"],
+          'img-src': ["'self'", 'data:'],
+          'connect-src': ["'self'"],
+          'media-src': ["'self'", 'blob:'],
+          'frame-ancestors': ["'none'"],
+        },
+      },
+      crossOriginEmbedderPolicy: false,
+    }),
+  );
+
+  app.use(express.json({ limit: '32kb' }));
+
+  const apiLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 120,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Demasiadas solicitudes. Espera un momento.' },
+  });
+
+  const chatLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 30,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Límite de mensajes por minuto alcanzado. Intenta de nuevo en un minuto.' },
+  });
+
+  app.use('/api', apiLimiter);
+
+  app.get('/healthz', (req, res) => {
+    res.json({ status: 'ok', version: VERSION, uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000) });
+  });
+
+  app.get('/api/status', (req, res) => {
+    const mem = process.memoryUsage();
+    res.json({
+      name: 'Glenis IA',
+      version: VERSION,
+      status: 'operational',
+      uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
+      node: process.version,
+      provider: providerInfo(),
+      sessions: memory.size,
+      stats: { ...stats },
+      memory: {
+        rssMb: Math.round((mem.rss / 1024 / 1024) * 10) / 10,
+        heapUsedMb: Math.round((mem.heapUsed / 1024 / 1024) * 10) / 10,
+      },
+      modes: Object.entries(MODES).map(([id, m]) => ({ id, label: m.label })),
+    });
+  });
+
+  app.post('/api/check', chatLimiter, async (req, res, next) => {
+    try {
+      const conn = resolveConnection(req.headers);
+      const result = await checkProvider(conn);
+      res.json({ ok: true, provider: conn.label, model: conn.model, sample: result.sample });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/chat', chatLimiter, async (req, res, next) => {
+    let payload;
+    try {
+      payload = validateChat(req.body);
+    } catch (err) {
+      return next(err);
+    }
+
+    let conn;
+    try {
+      conn = resolveConnection(req.headers);
+    } catch (err) {
+      return next(err);
+    }
+
+    const { sessionId, message, stream } = payload;
+    const mode = normalizeMode(payload.mode);
+    const config = MODES[mode];
+    const history = memory.history(sessionId);
+    const messages = [
+      { role: 'system', content: config.system },
+      ...history,
+      { role: 'user', content: message },
+    ];
+
+    stats.requests += 1;
+    const started = Date.now();
+
+    if (!stream) {
+      try {
+        const reply = await chatOnce(messages, { temperature: config.temperature, conn });
+        memory.append(sessionId, 'user', message);
+        memory.append(sessionId, 'assistant', reply);
+        stats.messages += 1;
+        stats.lastLatencyMs = Date.now() - started;
+        return res.json({
+          reply,
+          mode,
+          sessionId,
+          elapsedMs: stats.lastLatencyMs,
+          provider: conn.label,
+          customProvider: Boolean(conn.custom),
+        });
+      } catch (err) {
+        return next(err);
+      }
+    }
+
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+
+    const send = (event, data) => {
+      if (res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    send('meta', {
+      mode,
+      sessionId,
+      model: conn.model,
+      provider: conn.label,
+      customProvider: Boolean(conn.custom),
+    });
+
+    let text = '';
+    try {
+      for await (const delta of streamChat(messages, { temperature: config.temperature, conn })) {
+        text += delta;
+        send('delta', { delta });
+      }
+
+      if (!text.trim()) {
+        text = await chatOnce(messages, { temperature: config.temperature, conn });
+        send('delta', { delta: text });
+      }
+
+      memory.append(sessionId, 'user', message);
+      memory.append(sessionId, 'assistant', text);
+      stats.messages += 1;
+      stats.lastLatencyMs = Date.now() - started;
+      send('done', { elapsedMs: stats.lastLatencyMs, chars: text.length });
+      res.end();
+    } catch (err) {
+      stats.errors += 1;
+      stats.lastError = { message: err.message, at: new Date().toISOString() };
+      send('error', {
+        message: err instanceof LLMError ? err.message : 'Error inesperado al generar la respuesta.',
+        code: err.code || 'INTERNAL',
+      });
+      res.end();
+    }
+  });
+
+  app.post('/api/reset', (req, res, next) => {
+    try {
+      const { sessionId } = validateSession(req.body);
+      memory.reset(sessionId);
+      res.json({ reset: true, sessionId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/history', (req, res, next) => {
+    try {
+      const { sessionId } = validateSession({ sessionId: req.query.sessionId });
+      res.json({ sessionId, messages: memory.history(sessionId) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.use(
+    express.static(path.join(__dirname, '..', 'public'), {
+      maxAge: process.env.NODE_ENV === 'production' ? '1h' : 0,
+      extensions: ['html'],
+    }),
+  );
+
+  app.use((req, res) => {
+    res.status(404).json({ error: 'Ruta no encontrada.' });
+  });
+
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, req, res, next) => {
+    if (res.headersSent) return res.end();
+    const status = err.status || 500;
+    if (status >= 500) {
+      stats.errors += 1;
+      stats.lastError = { message: err.message, at: new Date().toISOString() };
+    }
+    if (err instanceof ValidationError) {
+      return res.status(400).json({ error: err.message });
+    }
+    return res.status(status).json({
+      error: err instanceof LLMError ? err.message : 'Error interno del servidor.',
+      code: err.code,
+    });
+  });
+
+  app.locals.memory = memory;
+  app.locals.stats = stats;
+  return app;
+}
+
+module.exports = { createApp, VERSION };
