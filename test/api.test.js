@@ -507,6 +507,28 @@ test('las propuestas se guardan, listan y aprueban', async () => {
   }
 });
 
+test('el taller publica el plan del proveedor y extrae código sin llamar al modelo', async () => {
+  const plan = await (await fetch(`${base}/api/develop/plan`)).json();
+  assert.equal(plan.ok, true);
+  assert.match(plan.system, /ingeniero de software/i);
+  assert.equal(typeof plan.direct, 'boolean');
+
+  const extracted = await (await fetch(`${base}/api/develop/extract`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text: '```js\n// src/x.js\nconsole.log(1);\n```' }),
+  })).json();
+  assert.equal(extracted.blocks.length, 1);
+  assert.equal(extracted.blocks[0].file, 'src/x.js');
+
+  const empty = await fetch(`${base}/api/develop/extract`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text: '   ' }),
+  });
+  assert.equal(empty.status, 400);
+});
+
 test('la pestaña de auto-desarrollo está enlazada y servida', async () => {
   const page = await fetch(`${base}/desarrollo`);
   assert.equal(page.status, 200);

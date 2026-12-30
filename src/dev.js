@@ -100,7 +100,7 @@ function codeFromHeadings(text) {
   return { blocks: kept, prose: prose.join('\n') };
 }
 
-const PATH_TEXT = '[ \\t]{0,3}(?:#{1,4}[ \\t]*)?\\/?(?:[\\w.@-]+\\/)*[\\w.@-]+\\.[A-Za-z0-9]{1,6}[ \\t]*';
+const PATH_TEXT = '[ \\t]{0,3}(?:#{1,4}[ \\t]*)?\\/?(?:[\\w.@-]+\\/)*(?=[\\w.@-]*[A-Za-z])[\\w.@-]+\\.[A-Za-z][A-Za-z0-9]{0,5}[ \\t]*';
 const PATH_ONE = new RegExp('^' + PATH_TEXT + '$');
 const PATH_ALL = new RegExp(PATH_TEXT, 'gm');
 
