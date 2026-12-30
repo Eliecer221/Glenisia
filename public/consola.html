@@ -125,6 +125,31 @@
           </div>
           <div class="clone-card">
             <div class="clone-head">
+              <span class="hint">Voz natural · Gemini (gratis)</span>
+              <select id="natural-voice" class="natural-select" aria-label="Voz de Gemini">
+                <option value="Kore">Kore</option>
+                <option value="Puck">Puck</option>
+                <option value="Charon">Charon</option>
+                <option value="Fenrir">Fenrir</option>
+                <option value="Aoede">Aoede</option>
+                <option value="Leda">Leda</option>
+                <option value="Orus">Orus</option>
+                <option value="Zephyr">Zephyr</option>
+              </select>
+            </div>
+            <input id="natural-key" class="clone-key" type="password" autocomplete="off"
+              placeholder="API key de Gemini (aistudio.google.com/apikey)" aria-label="Clave de Gemini" />
+            <div class="clone-actions">
+              <button id="natural-btn" class="btn ghost tiny" type="button">Probar voz</button>
+              <label class="clone-use"><input id="natural-use" type="checkbox" /> Leer con esta voz</label>
+            </div>
+            <p id="natural-note" class="hint small">
+              Voz humana sin clonación y sin pagar: el plan gratuito de Gemini incluye TTS.
+            </p>
+          </div>
+
+          <div class="clone-card">
+            <div class="clone-head">
               <span class="hint">Mi voz clonada · ElevenLabs</span>
               <span class="mono" id="clone-status">sin voz</span>
             </div>

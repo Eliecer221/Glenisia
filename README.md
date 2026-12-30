@@ -34,6 +34,7 @@ La expresión es una ilustración: la cámara muestra tu vídeo, no analiza tu c
 | Lectura (`speechSynthesis`) | Voces del sistema; si el navegador no las expone el botón queda deshabilitado |
 | Cámara (`getUserMedia`) | HTTPS (o `localhost`) y permiso; el vídeo no sale del navegador |
 | Taller de auto-desarrollo | Pestaña `/desarrollo.html`: describe un objetivo, recibe archivos completos con sus tests, copia o descarga cada bloque y guárdalo como propuesta revisable |
+| Voz natural gratis | Consola: motor TTS de Gemini con tu clave gratuita, 8 voces (`Kore`, `Puck`, `Charon`, `Fenrir`, `Aoede`, `Leda`, `Orus`, `Zephyr`); el servidor convierte el PCM a WAV y el navegador solo reproduce |
 | Mi voz clonada | Panel con clave de ElevenLabs: crea una voz desde tu muestra y lee las respuestas con ese timbre. La clave y el audio van del navegador a ElevenLabs a través del servidor, que no los almacena |
 | Muestra de voz propia | Un archivo de audio que elijas, hasta 60 MB (IndexedDB del navegador); nunca se sube al servidor |
 | Dictado sin clave | Solo Chrome/Edge: usa el reconocimiento del navegador, que depende del servicio de Google. Si el navegador no lo ofrece o lo bloquea, la consola graba el audio y te pide la clave para transcribirlo |

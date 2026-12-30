@@ -88,4 +88,79 @@ async function synthesize({ text, voiceId, modelId = DEFAULT_MODEL }, { key, fet
   return { audio, contentType: res.headers.get('content-type') || 'audio/mpeg' };
 }
 
-module.exports = { VoiceError, resolveVoiceKey, cloneVoice, synthesize, DEFAULT_MODEL };
+const GEMINI_TTS_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent';
+const GEMINI_VOICES = ['Kore', 'Puck', 'Charon', 'Fenrir', 'Aoede', 'Leda', 'Orus', 'Zephyr', 'Callirrhoe', 'Autonoe'];
+
+function pcmToWav(pcm, { rate = 24000, channels = 1, bits = 16 } = {}) {
+  const header = Buffer.alloc(44);
+  const byteRate = (rate * channels * bits) / 8;
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(rate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE((channels * bits) / 8, 32);
+  header.writeUInt16LE(bits, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
+// Voz natural sin clonación: el plan gratuito de Gemini incluye TTS.
+async function synthesizeGemini({ text, voice, key, fetchImpl = fetch }) {
+  const clean = String(text || '').trim().slice(0, 2000);
+  if (!clean) throw new VoiceError('EMPTY_TEXT', 'No hay texto para leer.', 400);
+  const voiceName = GEMINI_VOICES.includes(voice) ? voice : 'Kore';
+
+  const res = await fetchImpl(GEMINI_TTS_URL, {
+    method: 'POST',
+    headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: clean }] }],
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
+      },
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    let detail = '';
+    try {
+      detail = JSON.parse(body)?.error?.message || '';
+    } catch {
+      detail = body.slice(0, 200);
+    }
+    if (res.status === 400 || res.status === 401 || res.status === 403) {
+      throw new VoiceError('BAD_KEY', `Gemini rechazó la clave (${res.status}). ${detail}`.trim(), 401);
+    }
+    if (res.status === 429) {
+      throw new VoiceError('LIMIT', 'Gemini alcanzó su límite gratuito. Espera un minuto.', 429);
+    }
+    throw new VoiceError('VOICE_PROVIDER', `Gemini respondió ${res.status}: ${detail || 'sin detalle'}`, 502);
+  }
+
+  const data = await res.json();
+  const part = data?.candidates?.[0]?.content?.parts?.find((item) => item.inlineData);
+  const base64 = part && part.inlineData && part.inlineData.data;
+  if (!base64) throw new VoiceError('VOICE_PROVIDER', 'Gemini no devolvió audio.', 502);
+  const pcm = Buffer.from(base64, 'base64');
+  if (!pcm.length) throw new VoiceError('VOICE_PROVIDER', 'Gemini devolvió audio vacío.', 502);
+  const rateMatch = /rate=(\d+)/.exec(part.inlineData.mimeType || '');
+  return { audio: pcmToWav(pcm, { rate: rateMatch ? Number(rateMatch[1]) : 24000 }), contentType: 'audio/wav', voice: voiceName };
+}
+
+module.exports = {
+  VoiceError,
+  resolveVoiceKey,
+  cloneVoice,
+  synthesize,
+  synthesizeGemini,
+  pcmToWav,
+  GEMINI_VOICES,
+  DEFAULT_MODEL,
+};

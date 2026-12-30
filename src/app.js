@@ -21,7 +21,7 @@ const { repoStatus } = require('./repo');
 const { MODES, normalizeMode } = require('./prompts');
 const { validateChat, validateSession, ValidationError } = require('./validate');
 const { transcribe, parseAudio, resolveSTTConnection, STTError } = require('./stt');
-const { VoiceError, resolveVoiceKey, cloneVoice, synthesize } = require('./voice');
+const { VoiceError, resolveVoiceKey, cloneVoice, synthesize, synthesizeGemini } = require('./voice');
 const { SYSTEM: DEV_SYSTEM, buildMessages: buildDevMessages, extractCode, DevStore } = require('./dev');
 
 const VERSION = require('../package.json').version;
@@ -314,10 +314,13 @@ function createApp({
     try {
       const key = resolveVoiceKey(req.headers);
       const body = req.body || {};
-      const { audio, contentType } = await synthesize(
-        { text: body.text, voiceId: body.voiceId, modelId: body.modelId },
-        { key },
-      );
+      const engine = String(body.engine || 'elevenlabs').toLowerCase();
+      const { audio, contentType } = engine === 'gemini'
+        ? await synthesizeGemini({ text: body.text, voice: body.voice, key })
+        : await synthesize(
+            { text: body.text, voiceId: body.voiceId, modelId: body.modelId },
+            { key },
+          );
       res.set('content-type', contentType);
       res.set('cache-control', 'no-store');
       res.send(audio);
