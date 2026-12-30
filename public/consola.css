@@ -196,19 +196,21 @@
   transition: width 80ms linear;
 }
 
+/* Tarjeta de voz del diseño: play + etiqueta + acción, debajo de los chips */
 .voice-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 12px;
   padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--s-low);
+  border-radius: 12px;
+  background: var(--s-lowest);
   border: 1px solid var(--outline-variant);
 }
 
 .voice-play {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   flex: none;
   border-radius: 50%;
   border: none;
@@ -218,22 +220,32 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition: background 120ms ease-out, transform 120ms ease-out;
 }
 
+.voice-play:hover { background: var(--primary-container); }
+.voice-play:active { transform: scale(0.94); }
 .voice-play[aria-pressed="true"] { background: var(--secondary); }
 
 .voice-copy {
   display: flex;
   flex-direction: column;
+  gap: 2px;
   min-width: 0;
   flex: 1;
 }
 
-.voice-label { font-size: 12px; color: var(--on-surface); }
+.voice-label {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--on-surface);
+}
 
 .voice-copy .mono {
   font-family: var(--font-mono);
   font-size: 11px;
+  line-height: 16px;
   color: var(--on-surface-variant);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -242,7 +254,11 @@
 
 .voice-actions { display: flex; gap: 6px; flex: none; }
 
-.btn.tiny { padding: 4px 10px; font-size: 11px; }
+.btn.tiny {
+  padding: 5px 12px;
+  font-size: 12px;
+  border-radius: 999px;
+}
 
 .mobile-voice-controls { display: none; gap: 6px; }
 
@@ -250,22 +266,8 @@
   .mobile-voice-controls { display: flex; }
   .console-header-inner { padding: 10px 12px; gap: 8px; }
   .console-main { padding: 12px; }
-  .mic-meter {
-  height: 4px;
-  border-radius: 2px;
-  background: var(--s-high);
-  overflow: hidden;
-}
-
-.mic-meter span {
-  display: block;
-  height: 100%;
-  width: 0;
-  background: linear-gradient(90deg, var(--primary), var(--secondary));
-  transition: width 80ms linear;
-}
-
-.voice-bar { flex-wrap: wrap; }
+  .voice-bar { flex-wrap: wrap; }
+  .voice-actions { width: 100%; justify-content: flex-end; }
 }
 
 .camera-row {
