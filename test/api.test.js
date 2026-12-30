@@ -6,6 +6,7 @@ const path = require('node:path');
 const { createApp } = require('../src/app');
 const { Memory } = require('../src/memory');
 const { Knowledge } = require('../src/knowledge');
+const { validateChat, ValidationError } = require('../src/validate');
 
 let server;
 let base;
@@ -348,4 +349,24 @@ test('la consola interactiva se sirve con assets versionados', async () => {
   assert.match(html, /consola\.css\?v=[a-f0-9]{10}/);
   assert.ok(!html.includes('__ASSET_VERSION__'), 'no debe quedar el marcador sin sustituir');
   assert.ok(html.includes('id="emotion-chips"'));
+});
+
+
+test('el chat acepta una imagen JPEG y rechaza URLs o tipos raros', () => {
+  const jpeg = 'data:image/jpeg;base64,' + 'A'.repeat(120);
+  const ok = validateChat({ sessionId: 'sesion-1234', message: 'mira esto', image: jpeg });
+  assert.equal(ok.image, jpeg);
+
+  assert.throws(
+    () => validateChat({ sessionId: 'sesion-1234', message: 'x', image: 'https://evil.example.com/a.jpg' }),
+    ValidationError,
+  );
+  assert.throws(
+    () => validateChat({ sessionId: 'sesion-1234', message: 'x', image: 'data:image/svg+xml;base64,AAAA' }),
+    ValidationError,
+  );
+  assert.throws(
+    () => validateChat({ sessionId: 'sesion-1234', message: 'x', image: 'data:image/png;base64,' + 'A'.repeat(2_600_000) }),
+    ValidationError,
+  );
 });

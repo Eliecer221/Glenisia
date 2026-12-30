@@ -14,13 +14,26 @@ Página aparte, con el mismo sistema de diseño, para probar el motor sin escrib
 | --- | --- |
 | Expresión facial | Seis emociones dibujadas en SVG; el tono elegido se envía en el prompt de cada mensaje |
 | Voz | `speechSynthesis` del navegador lee la respuesta; el botón recuerda el estado en `localStorage` |
+| Micrófono | `SpeechRecognition` dicta en el campo y envía; «Manos libres» vuelve a escuchar tras cada respuesta |
+| Cámara | `getUserMedia` muestra el vídeo solo en tu navegador; «Analizar imagen» manda un fotograma JPEG al motor |
 | Motores | Los ocho proveedores salen de `/api/providers`; al elegir uno se rellenan endpoint y modelos |
 | Guardar y probar | Llama a `/api/check`, que hace una petición real y devuelve modelo, muestra y latencia |
 | Prueba en vivo | Pregunta al motor activo y mide la latencia en el navegador (directo si no hay clave, proxy si la hay) |
 | Telemetría | `/api/status`: estado, sesiones del servidor y tiempo en línea |
 | Backend | Lista de rutas reales de esta app con botón de copiar |
 
-La expresión es una ilustración; la app no tiene cámara ni biométricos, y lo dice en la propia tarjeta.
+La expresión es una ilustración: la cámara muestra tu vídeo, no analiza tu cara ni identifica personas.
+
+### Dictado, voz y cámara: qué necesita cada cosa
+
+| Función | Requisito real |
+| --- | --- |
+| Dictado (`SpeechRecognition`) | Chrome/Edge/Safari y permiso de micrófono; Chrome manda el audio a su servicio, así que necesita internet |
+| Lectura (`speechSynthesis`) | Voces del sistema; si el navegador no las expone el botón queda deshabilitado |
+| Cámara (`getUserMedia`) | HTTPS (o `localhost`) y permiso; el vídeo no sale del navegador |
+| Visión (fotograma al motor) | Un modelo multimodal con tu clave: Groq `meta-llama/llama-4-scout-17b-16e-instruct`, OpenRouter `qwen/qwen2.5-vl-72b-instruct:free` o Gemini Flash. El modelo público `openai` responde 400 «This model does not support image input» |
+
+El servidor valida la imagen (`src/validate.js`): solo `data:image/jpeg` o `png` en base64 y hasta 2,5 MB; una URL externa se rechaza.
 
 ## Qué es real y qué no
 

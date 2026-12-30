@@ -92,7 +92,12 @@
     tts: false,
     lastAnswer: '',
     sessionId: null,
+    camera: { stream: null, active: false },
+    snapshot: null,
+    handsFree: false,
   };
+
+  const voz = window.GlenisVoz;
 
   const $ = (selector) => document.querySelector(selector);
 
@@ -111,6 +116,7 @@
     store(STORE.session, state.sessionId);
     state.emotion = store('glenis.emotion') || 'serena';
     state.tts = store('glenis.tts') === '1';
+    state.handsFree = store('glenis.handsfree') === '1';
     try {
       const saved = JSON.parse(store(STORE.provider) || 'null');
       if (saved) state.provider = { baseUrl: saved.baseUrl || '', model: saved.model || '', apiKey: saved.apiKey || '' };
@@ -170,28 +176,178 @@
     return EMOTIONS.find((emotion) => emotion.id === state.emotion) || EMOTIONS[0];
   }
 
-  /* ---------- Voz ---------- */
-
-  function supportsVoice() {
-    return typeof window.speechSynthesis === 'object' && typeof window.SpeechSynthesisUtterance === 'function';
-  }
+  /* ---------- Voz y micrófono ---------- */
 
   function renderVoice() {
     const button = $('#voice-toggle');
     button.setAttribute('aria-pressed', String(state.tts));
-    button.disabled = !supportsVoice();
+    button.disabled = !voz.canSpeak();
     $('#voice-icon-on').hidden = !state.tts;
     $('#voice-icon-off').hidden = state.tts;
-    if (!supportsVoice()) button.title = 'Este navegador no expone voz (speechSynthesis)';
+    if (!voz.canSpeak()) button.title = 'Este navegador no expone voz (speechSynthesis)';
+    const mic = $('#mic-btn');
+    mic.disabled = !voz.canListen();
+    if (!voz.canListen()) mic.title = 'Este navegador no expone micrófono (SpeechRecognition)';
   }
 
-  function speak(text) {
-    if (!supportsVoice() || !text) return;
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(String(text).slice(0, 700));
-    utterance.lang = 'es-ES';
-    utterance.rate = 1.02;
-    window.speechSynthesis.speak(utterance);
+  function speechStatus(text, kind) {
+    const node = $('#speech-status');
+    node.className = 'hint small' + (kind ? ' ' + kind : '');
+    node.textContent = text;
+  }
+
+  function speak(text, { thenListen = false } = {}) {
+    if (!voz.canSpeak() || !text) return;
+    if (state.tts) {
+      voz.speak(text, {
+        onEnd: () => {
+          if (thenListen && state.handsFree) startListening();
+        },
+      });
+    } else if (thenListen && state.handsFree) {
+      startListening();
+    }
+  }
+
+  function setMicPressed(pressed) {
+    $('#mic-btn').setAttribute('aria-pressed', String(pressed));
+    $('#mic-label').textContent = pressed ? 'Escuchando…' : 'Hablar';
+  }
+
+  function startListening() {
+    const started = voz.listen({
+      lang: 'es-ES',
+      onPartial: (text) => {
+        $('#live-prompt').value = text;
+        speechStatus('Escuchando: ' + text);
+      },
+      onFinal: (text) => {
+        setMicPressed(false);
+        $('#live-prompt').value = text;
+        speechStatus('Entendido: «' + text + '»');
+        sendPrompt(null, text, state.snapshot);
+      },
+      onError: (message) => {
+        setMicPressed(false);
+        speechStatus(message, 'error');
+      },
+      onEnd: () => setMicPressed(false),
+    });
+    if (started) {
+      setMicPressed(true);
+      speechStatus('Escuchando… habla ahora.');
+    }
+  }
+
+  function toggleMic() {
+    if ($('#mic-btn').getAttribute('aria-pressed') === 'true') {
+      voz.stop();
+      setMicPressed(false);
+      speechStatus('Escucha cancelada.');
+      return;
+    }
+    startListening();
+  }
+
+  /* ---------- Cámara ---------- */
+
+  async function toggleCamera() {
+    const video = $('#camera');
+    const status = $('#cam-status');
+    if (state.camera.active) {
+      stopCamera();
+      status.className = 'hint small';
+      status.textContent = 'Cámara apagada. El vídeo se queda en tu navegador; solo sale si pulsas Analizar imagen.';
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      status.className = 'hint small error';
+      status.textContent = 'Este navegador no expone cámara (getUserMedia). Necesita HTTPS.';
+      return;
+    }
+    status.className = 'hint small';
+    status.textContent = 'Pidiendo permiso de cámara…';
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
+      state.camera = { stream, active: true };
+      video.srcObject = stream;
+      video.hidden = false;
+      await video.play().catch(() => {});
+      $('#glenis-face').hidden = true;
+      $('#cam-toggle').textContent = 'Apagar cámara';
+      $('#cam-shot').disabled = false;
+      status.className = 'hint small ok';
+      status.textContent = 'Cámara encendida solo en tu navegador. Nada se envía hasta que pulses Analizar imagen.';
+    } catch (err) {
+      const reason = err && err.name === 'NotAllowedError'
+        ? 'Permiso de cámara denegado: actívalo en el candado de la barra de direcciones.'
+        : err && err.name === 'NotFoundError'
+          ? 'No se encontró ninguna cámara conectada.'
+          : 'No se pudo abrir la cámara (' + (err && err.name ? err.name : 'error') + ').';
+      status.className = 'hint small error';
+      status.textContent = reason;
+    }
+  }
+
+  function stopCamera() {
+    if (state.camera.stream) {
+      state.camera.stream.getTracks().forEach((track) => track.stop());
+    }
+    state.camera = { stream: null, active: false };
+    const video = $('#camera');
+    video.srcObject = null;
+    video.hidden = true;
+    $('#glenis-face').hidden = false;
+    $('#cam-toggle').textContent = 'Encender cámara';
+    $('#cam-shot').disabled = true;
+  }
+
+  function captureFrame() {
+    const video = $('#camera');
+    if (!state.camera.active || !video.videoWidth) return null;
+    const canvas = $('#snapshot');
+    const maxWidth = 640;
+    const scale = Math.min(1, maxWidth / video.videoWidth);
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    const context = canvas.getContext('2d');
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.8);
+  }
+
+  function visionModels() {
+    const provider = state.providers.find((item) => item.baseUrl === state.provider.baseUrl);
+    return (provider && provider.vision) || [];
+  }
+
+  async function analyzeFrame() {
+    const image = captureFrame();
+    const status = $('#cam-status');
+    if (!image) {
+      status.className = 'hint small error';
+      status.textContent = 'La cámara no está entregando imagen todavía. Espera un segundo y reintenta.';
+      return;
+    }
+    if (!isCustom()) {
+      status.className = 'hint small error';
+      status.textContent = 'El motor público no acepta imágenes (responde 400). En Motores elige Groq con '
+        + 'llama-4-scout, OpenRouter con qwen2.5-vl o Gemini Flash, pega tu clave y vuelve a intentar.';
+      return;
+    }
+    const models = visionModels();
+    if (models.length && !models.includes(state.provider.model)) {
+      const previous = state.provider.model;
+      state.provider.model = models[0];
+      store(STORE.provider, JSON.stringify(state.provider));
+      $('#model').value = models[0];
+      status.className = 'hint small';
+      status.textContent = `Cambiado a ${models[0]} para esta foto: ${previous} no acepta imágenes.`;
+    }
+    state.snapshot = image;
+    const prompt = $('#live-prompt').value.trim() || 'Describe lo que ves en la imagen.';
+    status.className = 'hint small ok';
+    status.textContent = `Fotograma de ${Math.round(image.length / 1024)} KB enviado con el mensaje.`;
+    sendPrompt(null, prompt, image);
   }
 
   /* ---------- Proveedores ---------- */
@@ -244,9 +400,13 @@
     });
     const feedback = $('#provider-feedback');
     feedback.className = 'hint';
-    feedback.textContent = provider.free
+    const vision = (provider.vision && provider.vision.length)
+      ? ` Visión: ${provider.vision[0]}.`
+      : ' Este motor no acepta imágenes.';
+    const base = provider.free
       ? `${provider.label}: ${provider.free}. Pega tu clave y pulsa Guardar y probar.`
       : `${provider.label}. Pega tu clave y pulsa Guardar y probar.`;
+    feedback.textContent = base + vision;
   }
 
   function saveProvider(event) {
@@ -316,12 +476,60 @@
 
   /* ---------- Prueba en vivo ---------- */
 
-  async function askModel(prompt) {
+  async function askModel(prompt, image) {
+    if (image && !isCustom()) {
+      // El proveedor público limita por IP y trata distinto a los clientes que no
+      // son navegador: con imagen se llama desde el navegador, igual que el texto.
+      const cfgRes = await fetch('/api/config?mode=asistente', { headers: { Accept: 'application/json' } });
+      if (!cfgRes.ok) throw new Error('No hay configuración del proveedor público.');
+      const cfg = await cfgRes.json();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 45000);
+      const res = await fetch(cfg.provider.baseUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: cfg.provider.model,
+          temperature: 0.4,
+          stream: false,
+          messages: [
+            { role: 'system', content: cfg.systemPrompt },
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: prompt },
+                { type: 'image_url', image_url: { url: image } },
+              ],
+            },
+          ],
+        }),
+      });
+      clearTimeout(timer);
+      if (!res.ok) {
+        throw new Error(
+          res.status === 429
+            ? 'El motor público limita las imágenes: espera un momento o usa tu clave en Motores.'
+            : 'El motor respondió ' + res.status + ' a la imagen. Puede no aceptar visión.',
+        );
+      }
+      const data = await res.json();
+      const text = String((data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '');
+      if (!text) throw new Error('El motor devolvió una respuesta vacía a la imagen.');
+      return { text, model: cfg.provider.model };
+    }
+
     if (isCustom()) {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: Object.assign({ 'Content-Type': 'application/json' }, providerHeaders()),
-        body: JSON.stringify({ sessionId: state.sessionId, message: prompt, mode: 'asistente', stream: false }),
+        body: JSON.stringify({
+          sessionId: state.sessionId,
+          message: prompt,
+          mode: 'asistente',
+          stream: false,
+          image: image || undefined,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'El servidor devolvió ' + res.status + '.');
@@ -352,27 +560,29 @@
     return { text, model: cfg.provider.model };
   }
 
-  async function sendPrompt(event) {
-    event.preventDefault();
-    const input = $('#live-prompt');
-    const text = input.value.trim();
+  async function sendPrompt(event, overrideText, image) {
+    if (event) event.preventDefault();
+    const text = (overrideText || $('#live-prompt').value).trim();
     if (!text) return;
+    const withImage = Boolean(image);
     const emotion = currentEmotion();
     const output = $('#live-output');
     output.className = 'output';
-    output.textContent = `Enviando a ${isCustom() ? 'tu motor' : 'el motor público'} con tono ${emotion.name.toLowerCase()}…`;
+    output.textContent = `Enviando a ${isCustom() ? 'tu motor' : 'el motor público'} con tono ${emotion.name.toLowerCase()}` +
+      (withImage ? ' y una imagen de tu cámara…' : '…');
     $('#latency-badge').textContent = 'Midiendo…';
 
     const startedAt = performance.now();
     try {
       const answer = await askModel(
         `Mantén un tono ${emotion.tone} en la respuesta, sin decirlo. Pregunta del usuario: ${text}`,
+        image,
       );
       const ms = Math.round(performance.now() - startedAt);
       state.lastAnswer = answer.text;
       output.textContent = answer.text + `\n\n— ${answer.model || 'motor'} · ${ms} ms`;
       $('#latency-badge').textContent = `Respuesta · ${ms} ms`;
-      if (state.tts) speak(answer.text);
+      speak(answer.text, { thenListen: true });
     } catch (err) {
       const ms = Math.round(performance.now() - startedAt);
       output.className = 'output error';
@@ -447,7 +657,18 @@
       store('glenis.tts', state.tts ? '1' : '0');
       renderVoice();
       if (state.tts) speak('Voz activada. Puedes pedirme lo que necesites.');
-      else if (supportsVoice()) window.speechSynthesis.cancel();
+      else voz.stopSpeaking();
+    });
+
+    $('#mic-btn').addEventListener('click', toggleMic);
+    $('#cam-toggle').addEventListener('click', toggleCamera);
+    $('#cam-shot').addEventListener('click', analyzeFrame);
+    $('#hands-free').addEventListener('change', (event) => {
+      state.handsFree = event.target.checked;
+      store('glenis.handsfree', state.handsFree ? '1' : '0');
+      speechStatus(state.handsFree
+        ? 'Manos libres activo: tras cada respuesta volverá a escuchar.'
+        : 'Manos libres desactivado.');
     });
 
     $('#theme-btn').addEventListener('click', () => {
@@ -458,7 +679,7 @@
 
     $('#provider-form').addEventListener('submit', saveProvider);
     $('#clear-key').addEventListener('click', clearKey);
-    $('#live-form').addEventListener('submit', sendPrompt);
+    $('#live-form').addEventListener('submit', (event) => sendPrompt(event));
     $('#speak-answer').addEventListener('click', () => speak(state.lastAnswer || $('#live-output').textContent));
     $('#copy-answer').addEventListener('click', async () => {
       try {
@@ -474,6 +695,7 @@
   async function start() {
     load();
     bind();
+    $('#hands-free').checked = state.handsFree;
     if (state.provider.baseUrl) {
       $('#endpoint').value = state.provider.baseUrl;
       $('#apikey').value = state.provider.apiKey || '';
