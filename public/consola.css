@@ -223,6 +223,16 @@
   font-family: var(--font-mono);
   font-size: 12px;
 }
+.natural-select {
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--outline-variant);
+  background: var(--s-lowest);
+  color: var(--on-surface);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
 .clone-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .clone-use { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--on-surface-variant); }
 .clone-card button[disabled] { opacity: 0.5; cursor: not-allowed; }

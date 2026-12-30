@@ -99,6 +99,8 @@
     sampleAudio: null,
     sampleUrl: null,
     cloneVoiceId: null,
+    naturalAudio: null,
+    useGemini: false,
     cloneAudio: null,
     useClone: false,
   };
@@ -206,6 +208,10 @@
     if (!text) return;
     if (state.tts && state.useClone && state.cloneVoiceId) {
       speakCloned(text, { thenListen });
+      return;
+    }
+    if (state.tts && state.useGemini) {
+      speakNatural(text, { thenListen });
       return;
     }
     if (!voz.canSpeak()) return;
@@ -347,6 +353,9 @@
   const SAMPLE_TEXT = 'Hola, soy Glenis IA. Esta es la voz asignada a la consola interactiva. '
     + 'Puedes cambiar el tono, dictarme con el micrófono o asignarme tu propio audio de referencia.';
 
+  const NATURAL_KEY = 'glenis.key.gemini';
+  const NATURAL_VOICE = 'glenis.voice.gemini';
+  const NATURAL_USE = 'glenis.usegemini';
   const CLONE_KEY = 'glenis.key.elevenlabs';
   const CLONE_ID = 'glenis.voiceid';
   const CLONE_USE = 'glenis.usarclone';
@@ -663,6 +672,61 @@
       });
     } catch (err) {
       cloneNote('Falló la lectura con tu voz: ' + (err && err.message ? err.message : 'error de red'), 'error');
+    }
+  }
+
+  function stopNatural() {
+    if (!state.naturalAudio) return;
+    try {
+      state.naturalAudio.pause();
+    } catch {
+      /* el audio ya terminó */
+    }
+    state.naturalAudio = null;
+  }
+
+  function naturalNote(text, kind) {
+    const node = $('#natural-note');
+    node.className = 'hint small' + (kind ? ' ' + kind : '');
+    node.textContent = text;
+  }
+
+  async function speakNatural(text, { thenListen = false } = {}) {
+    const key = (store(NATURAL_KEY) || '').trim();
+    if (!key) {
+      naturalNote('Falta tu API key de Gemini para usar esta voz.', 'error');
+      if (!voz.canSpeak()) return;
+      voz.speak(text, { onEnd: () => { if (thenListen && state.handsFree) startListening(); } });
+      return;
+    }
+    stopNatural();
+    try {
+      const res = await fetch('/api/voice/tts', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-voice-key': key },
+        body: JSON.stringify({ engine: 'gemini', voice: store(NATURAL_VOICE) || 'Kore', text }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        naturalNote(data.error || ('Gemini no pudo leer (' + res.status + ').'), 'error');
+        if (voz.canSpeak()) voz.speak(text, { onEnd: () => { if (thenListen && state.handsFree) startListening(); } });
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      state.naturalAudio = audio;
+      audio.onended = () => {
+        URL.revokeObjectURL(url);
+        state.naturalAudio = null;
+        if (thenListen && state.handsFree) startListening();
+      };
+      audio.play().catch(() => {
+        URL.revokeObjectURL(url);
+        naturalNote('El navegador no deja sonar sin tu toque: pulsa «Probar voz».', 'error');
+      });
+    } catch (err) {
+      naturalNote('Falló la lectura con Gemini: ' + (err && err.message ? err.message : 'error de red'), 'error');
     }
   }
 
@@ -1153,6 +1217,47 @@
       store(CLONE_KEY, cloneKey.value.trim());
       cloneNote(cloneKey.value.trim() ? 'Clave guardada en este navegador.' : 'Clave borrada.');
     });
+    const naturalKey = $('#natural-key');
+    const naturalVoice = $('#natural-voice');
+    naturalKey.value = store(NATURAL_KEY) || '';
+    naturalVoice.value = store(NATURAL_VOICE) || 'Kore';
+    state.useGemini = store(NATURAL_USE) === '1';
+    $('#natural-use').checked = state.useGemini;
+    naturalKey.addEventListener('change', () => {
+      store(NATURAL_KEY, naturalKey.value.trim());
+      naturalNote(naturalKey.value.trim() ? 'Clave de Gemini guardada en este navegador.' : 'Clave borrada.');
+    });
+    naturalVoice.addEventListener('change', () => {
+      store(NATURAL_VOICE, naturalVoice.value);
+      naturalNote('Voz ' + naturalVoice.value + ' seleccionada.');
+    });
+    $('#natural-use').addEventListener('change', (event) => {
+      const on = event.target.checked;
+      if (on && !(store(NATURAL_KEY) || '').trim()) {
+        event.target.checked = false;
+        naturalNote('Pega primero tu API key de Gemini.', 'error');
+        return;
+      }
+      state.useGemini = on;
+      store(NATURAL_USE, on ? '1' : '0');
+      if (!on) stopNatural();
+      naturalNote(on ? 'Glenis leerá con la voz natural de Gemini.' : 'Glenis leerá con la voz del sistema.');
+    });
+    $('#natural-btn').addEventListener('click', () => {
+      const key = ($('#natural-key').value || '').trim();
+      if (!key) {
+        naturalNote('Pega primero tu API key de Gemini.', 'error');
+        return;
+      }
+      store(NATURAL_KEY, key);
+      naturalNote('Generando la muestra con Gemini…');
+      const keep = state.useGemini;
+      state.useGemini = true;
+      speakNatural('Hola, soy Glenis IA. Así suena mi voz natural.').finally(() => {
+        state.useGemini = keep;
+      });
+    });
+
     $('#clone-btn').addEventListener('click', cloneMyVoice);
     $('#clone-use').addEventListener('change', (event) => {
       state.useClone = event.target.checked;

@@ -529,6 +529,41 @@ test('el taller publica el plan del proveedor y extrae código sin llamar al mod
   assert.equal(empty.status, 400);
 });
 
+test('la voz natural de Gemini exige clave y arma un WAV válido', async () => {
+  const { pcmToWav, synthesizeGemini } = require('../src/voice');
+
+  const pcm = Buffer.alloc(4800);
+  const wav = pcmToWav(pcm, { rate: 24000 });
+  assert.equal(wav.subarray(0, 4).toString(), 'RIFF');
+  assert.equal(wav.subarray(8, 12).toString(), 'WAVE');
+  assert.equal(wav.readUInt32LE(24), 24000);
+  assert.equal(wav.readUInt32LE(40), pcm.length);
+  assert.equal(wav.length, 44 + pcm.length);
+
+  const fakeFetch = async () => ({
+    ok: true,
+    json: async () => ({
+      candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/L16;codec=pcm;rate=24000', data: Buffer.alloc(96).toString('base64') } }] } }],
+    }),
+  });
+  const out = await synthesizeGemini({ text: 'hola', voice: 'Kore', key: 'k', fetchImpl: fakeFetch });
+  assert.equal(out.contentType, 'audio/wav');
+  assert.equal(out.voice, 'Kore');
+  assert.equal(out.audio.subarray(0, 4).toString(), 'RIFF');
+
+  const missing = await fetch(`${base}/api/voice/tts`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ engine: 'gemini', text: 'hola' }),
+  });
+  assert.equal(missing.status, 400);
+  assert.equal((await missing.json()).code, 'NO_KEY');
+
+  const page = await (await fetch(`${base}/consola.html`)).text();
+  assert.match(page, /natural-key/);
+  assert.match(page, /Voz natural/);
+});
+
 test('la pestaña de auto-desarrollo está enlazada y servida', async () => {
   const page = await fetch(`${base}/desarrollo`);
   assert.equal(page.status, 200);
