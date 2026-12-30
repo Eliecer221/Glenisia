@@ -46,6 +46,7 @@
         <span id="status-pill" class="pill" title="Estado del servidor">
           <span class="dot"></span><span id="status-text">Conectando…</span>
         </span>
+        <button id="btn-learn" class="ghost" type="button" title="Auto-desarrollo: investigar y guardar en la base propia">Aprender</button>
         <button id="btn-export" class="ghost" type="button" title="Descargar conversación">Exportar</button>
         <button id="btn-theme" class="ghost" type="button" title="Cambiar tema claro u oscuro" aria-label="Cambiar tema">Tema</button>
         <button id="btn-settings" class="ghost" type="button" title="Ajustes del proveedor de IA">Ajustes</button>
@@ -137,6 +138,24 @@
         <li><b>Configurable:</b> puedes apuntar la app a OpenAI, Groq u otro proveedor compatible con OpenAI usando variables de entorno (<code>GLENIS_BASE_URL</code>, <code>GLENIS_MODEL</code>, <code>GLENIS_API_KEY</code>).</li>
       </ul>
       <button id="btn-close-about" class="primary" type="button">Entendido</button>
+    </div>
+  </div>
+
+  <div id="learn" class="modal" hidden>
+    <div class="modal-card wide" role="dialog" aria-modal="true" aria-labelledby="learn-title">
+      <h3 id="learn-title">Auto-desarrollo</h3>
+      <p class="modal-hint">
+        Glenis investiga un tema con el modelo y guarda el resultado en su base de datos propia (GlenisDB).
+        El contenido lo genera la IA: sirve como borrador y hay que verificar los datos antes de usarlo.
+      </p>
+      <form id="learn-form" class="learn-form">
+        <input id="learn-topic" type="text" placeholder="Tema para investigar…" maxlength="160" spellcheck="false" />
+        <button id="learn-submit" class="primary" type="submit">Investigar y guardar</button>
+      </form>
+      <p id="learn-status" class="modal-hint" role="status"></p>
+      <div id="learn-collections" class="db-grid"></div>
+      <ul id="learn-entries" class="entry-list"></ul>
+      <button id="btn-close-learn" class="link modal-close" type="button">Cerrar</button>
     </div>
   </div>
 

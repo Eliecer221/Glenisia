@@ -159,3 +159,22 @@ La CSP permite `fonts.googleapis.com` y `fonts.gstatic.com` para esas tipografí
 ## Licencia
 
 MIT.
+
+## Auto-desarrollo (GlenisDB)
+
+El botón **Aprender** abre el motor de auto-desarrollo:
+
+1. Escribes un tema y Glenis pide al modelo una síntesis estructurada (resumen, puntos clave, riesgos, qué falta por comprobar).
+2. El resultado se guarda en la base de datos propia del servidor (`data/knowledge.json`, colección `investigaciones_ia`), con el tema, el modelo usado y la fecha.
+3. La lista muestra los registros reales con su contenido y permite borrarlos.
+
+Endpoints:
+
+| Método | Ruta | Uso |
+| --- | --- | --- |
+| GET | `/api/knowledge` | Totales por colección y últimos registros |
+| GET | `/api/knowledge/entries?limit=10` | Registros completos |
+| POST | `/api/knowledge` | Guarda `{topic, content, model, collection?}` |
+| DELETE | `/api/knowledge/:id` | Borra un registro |
+
+Límites y honestidad: máximo 500 registros (los más antiguos se descartan), 20 000 caracteres por entrada y validación de longitud en el servidor. El texto lo genera la IA, así que la interfaz lo etiqueta como borrador a verificar: no es una fuente y no se presenta como conocimiento comprobado. En el plan gratuito de Render el disco es efímero, por lo que la base se reinicia con cada despliegue; para conservarla, define `GLENIS_DATA_DIR` sobre un disco persistente.
