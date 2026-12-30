@@ -390,6 +390,13 @@ test('la tarjeta de voz sube archivo con botón real y acepta formatos de móvil
   assert.match(html, /accept="[^"]*\.m4a/);
 });
 
+test('la muestra de voz se guarda en IndexedDB con margen para archivos grandes', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'consola.js'), 'utf8');
+  assert.ok(source.includes('indexedDB.open'), 'debe usar IndexedDB, no localStorage');
+  assert.match(source, /SAMPLE_MAX_BYTES = 60 \* 1024 \* 1024/);
+  assert.ok(source.includes('createObjectURL'), 'la reproducción usa URL del blob');
+});
+
 test('el chat carga el módulo de voz compartido', async () => {
   const res = await fetch(`${base}/`);
   const html = await res.text();

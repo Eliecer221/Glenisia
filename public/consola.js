@@ -97,6 +97,7 @@
     handsFree: false,
     voiceSample: null,
     sampleAudio: null,
+    sampleUrl: null,
   };
 
   const voz = window.GlenisVoz;
@@ -331,25 +332,92 @@
   /* ---------- Muestra de voz de referencia ---------- */
 
   const SAMPLE_STORE = 'glenis.voicesample';
-  const SAMPLE_MAX_BYTES = 2.5 * 1024 * 1024;
+  const VOICE_DB = { name: 'glenis-voice', store: 'samples', key: 'reference' };
+  // Un archivo de 12 MB o más es normal (notas de voz largas). IndexedDB guarda
+  // blobs sin el 33 % extra de base64 y con cuota de disco, no de 5 MB.
+  const SAMPLE_MAX_BYTES = 60 * 1024 * 1024;
   const SAMPLE_TEXT = 'Hola, soy Glenis IA. Esta es la voz asignada a la consola interactiva. '
     + 'Puedes cambiar el tono, dictarme con el micrófono o asignarme tu propio audio de referencia.';
 
   function formatSize(bytes) {
-    if (bytes > 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
     return Math.round(bytes / 1024) + ' KB';
   }
 
-  function loadSample() {
+  function openVoiceDb() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) {
+        reject(new Error('sin indexeddb'));
+        return;
+      }
+      const request = indexedDB.open(VOICE_DB.name, 1);
+      request.onupgradeneeded = () => request.result.createObjectStore(VOICE_DB.store);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error || new Error('no se pudo abrir indexeddb'));
+    });
+  }
+
+  async function dbPut(record) {
+    const db = await openVoiceDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(VOICE_DB.store, 'readwrite');
+      tx.objectStore(VOICE_DB.store).put(record, VOICE_DB.key);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error || new Error('fallo al guardar')); };
+    });
+  }
+
+  async function dbGet() {
+    const db = await openVoiceDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(VOICE_DB.store, 'readonly');
+      const request = tx.objectStore(VOICE_DB.store).get(VOICE_DB.key);
+      request.onsuccess = () => { db.close(); resolve(request.result || null); };
+      request.onerror = () => { db.close(); reject(request.error || new Error('fallo al leer')); };
+    });
+  }
+
+  async function dbDelete() {
+    const db = await openVoiceDb();
+    return new Promise((resolve) => {
+      const tx = db.transaction(VOICE_DB.store, 'readwrite');
+      tx.objectStore(VOICE_DB.store).delete(VOICE_DB.key);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); resolve(); };
+    });
+  }
+
+  function dataUrlToBlob(dataUrl) {
+    const [head, body] = String(dataUrl).split(',');
+    const mime = /:(.*?);/.exec(head) ? /:(.*?);/.exec(head)[1] : 'audio/mpeg';
+    const binary = atob(body || '');
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return new Blob([bytes], { type: mime });
+  }
+
+  async function loadSample() {
+    // Migración: versiones anteriores guardaban base64 en localStorage (tope 5 MB).
     try {
       const raw = localStorage.getItem(SAMPLE_STORE);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed.data === 'string' && parsed.data.startsWith('data:audio/')) {
-        state.voiceSample = parsed;
+      if (raw) {
+        const previous = JSON.parse(raw);
+        if (previous && previous.data) {
+          const blob = dataUrlToBlob(previous.data);
+          await dbPut({ name: previous.name, size: blob.size, type: previous.type || blob.type, blob });
+        }
+        localStorage.removeItem(SAMPLE_STORE);
       }
     } catch {
       localStorage.removeItem(SAMPLE_STORE);
+    }
+    try {
+      const record = await dbGet();
+      if (record && record.blob) {
+        state.voiceSample = { ...record, backend: 'indexeddb' };
+      }
+    } catch {
+      state.voiceSample = null;
     }
   }
 
@@ -357,9 +425,9 @@
     const status = $('#voice-sample-status');
     const clear = $('#voice-clear');
     if (state.voiceSample) {
-      status.textContent = `${state.voiceSample.name} · ${formatSize(state.voiceSample.size)}`;
+      status.textContent = state.voiceSample.name + ' · ' + formatSize(state.voiceSample.size);
       clear.hidden = false;
-      $('#voice-note').textContent = 'Audio guardado en este navegador. Se reproduce tal cual; no se sube al servidor.';
+      $('#voice-note').textContent = 'Audio guardado en este navegador (IndexedDB). Se reproduce tal cual; no se sube al servidor.';
     } else {
       status.textContent = 'voz del sistema · sintetizada';
       clear.hidden = true;
@@ -374,22 +442,31 @@
     const button = $('#voice-sample-btn');
     if (state.sampleAudio) {
       state.sampleAudio.pause();
+      if (state.sampleUrl) URL.revokeObjectURL(state.sampleUrl);
       state.sampleAudio = null;
+      state.sampleUrl = null;
       button.setAttribute('aria-pressed', 'false');
       return;
     }
     if (state.voiceSample) {
-      const audio = new Audio(state.voiceSample.data);
+      let src = state.voiceSample.data;
+      if (state.voiceSample.blob) {
+        state.sampleUrl = URL.createObjectURL(state.voiceSample.blob);
+        src = state.sampleUrl;
+      }
+      const audio = new Audio(src);
       state.sampleAudio = audio;
       button.setAttribute('aria-pressed', 'true');
       const release = () => {
         state.sampleAudio = null;
+        if (state.sampleUrl) URL.revokeObjectURL(state.sampleUrl);
+        state.sampleUrl = null;
         button.setAttribute('aria-pressed', 'false');
       };
       audio.onended = release;
       audio.onerror = () => {
         release();
-        speechStatus('No se pudo reproducir el audio asignado. Puede estar dañado.', 'error');
+        voiceMessage('No se pudo reproducir ese audio. Prueba a convertirlo a mp3 o wav.', 'error');
       };
       audio.play().catch(() => {
         release();
@@ -398,7 +475,7 @@
       return;
     }
     if (!voz.canSpeak()) {
-      speechStatus('Sin archivo y sin voz del sistema: asigna un audio de referencia.', 'error');
+      voiceMessage('Sin archivo y sin voz del sistema: asigna un audio de referencia.', 'error');
       return;
     }
     button.setAttribute('aria-pressed', 'true');
@@ -413,11 +490,11 @@
     note.classList.toggle('ok', kind !== 'error');
   }
 
-  function assignSample(file) {
+  async function assignSample(file) {
     if (!file) return;
     if (!voz.isAudioFile(file.name, file.type)) {
       voiceMessage(
-        `«${file.name}» no parece audio (${file.type || 'sin tipo'}). Usa mp3, wav, ogg, m4a, opus, webm o flac.`,
+        '«' + file.name + '» no parece audio (' + (file.type || 'sin tipo') + '). Usa mp3, wav, ogg, m4a, opus, webm o flac.',
         'error',
       );
       return;
@@ -428,39 +505,33 @@
     }
     if (file.size > SAMPLE_MAX_BYTES) {
       voiceMessage(
-        `El audio pesa ${formatSize(file.size)} y el máximo es 2.5 MB. Recórtalo o expórtalo en mono a 64 kbps.`,
+        'El audio pesa ' + formatSize(file.size) + ' y el máximo es ' + formatSize(SAMPLE_MAX_BYTES) + '.',
         'error',
       );
       return;
     }
 
-    $('#voice-sample-status').textContent = `leyendo ${file.name}…`;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const record = { name: file.name, size: file.size, type: file.type || '', data: String(reader.result) };
-      try {
-        localStorage.setItem(SAMPLE_STORE, JSON.stringify(record));
-      } catch {
-        state.voiceSample = record;
-        renderSample();
-        voiceMessage('El audio suena ahora, pero no cabe en el almacenamiento del navegador: se perderá al recargar.', 'error');
-        playSample();
-        return;
-      }
-      state.voiceSample = record;
+    $('#voice-sample-status').textContent = 'guardando ' + file.name + ' (' + formatSize(file.size) + ')…';
+    const record = { name: file.name, size: file.size, type: file.type || '', blob: file };
+    try {
+      await dbPut(record);
+      state.voiceSample = { ...record, backend: 'indexeddb' };
       renderSample();
-      voiceMessage(`Muestra asignada: ${file.name} (${formatSize(file.size)}). Suena ahora y queda guardada.`);
-      playSample();
-    };
-    reader.onerror = () => {
+      voiceMessage('Muestra asignada: ' + file.name + ' (' + formatSize(file.size) + '). Pulsa ▶ para oírla.');
+    } catch (err) {
+      voiceMessage(
+        'No se pudo guardar el audio: ' + (err && err.message ? err.message : 'error de almacenamiento')
+        + '. Se queda cargado solo en esta pestaña; pulsa ▶ para comprobarlo.',
+        'error',
+      );
+      state.voiceSample = { ...record, backend: 'memoria' };
       renderSample();
-      voiceMessage('No se pudo leer el archivo. Prueba a copiarlo al teléfono y elegirlo desde Archivos.', 'error');
-    };
-    reader.readAsDataURL(file);
+    }
+    playSample();
   }
 
-  // Diagnóstico sin devtools: /consola.html?voicecheck=1 asigna un WAV real y
-  // deja el resultado en la nota de la tarjeta.
+  // Diagnóstico sin devtools: /consola.html?voicecheck=1[&mb=12] asigna un WAV
+  // real del tamaño pedido y escribe el resultado en la nota de la tarjeta.
   function makeTestWav(seconds) {
     const rate = 8000;
     const total = Math.floor(rate * seconds);
@@ -487,17 +558,16 @@
     return new Blob([buffer], { type: 'audio/wav' });
   }
 
-  function runVoiceCheck() {
-    assignSample(new File([makeTestWav(0.4)], 'prueba_glenis.wav', { type: 'audio/wav' }));
-    setTimeout(() => {
-      const status = $('#voice-sample-status').textContent.trim();
-      const note = $('#voice-note').textContent.trim();
-      const stored = Boolean(localStorage.getItem(SAMPLE_STORE));
-      const playing = Boolean(state.sampleAudio);
-      voiceMessage('Prueba: ' + status + ' | guardado=' + (stored ? 'sí' : 'no')
-        + ' | reproduciendo=' + (playing ? 'sí' : 'no'), 'ok');
-      console.log('[voicecheck]', status, note, stored, playing);
-    }, 1500);
+  async function runVoiceCheck() {
+    const mb = Number((/[?&]mb=([\d.]+)/.exec(location.search) || [])[1] || 0.4);
+    const seconds = Math.max(0.4, (mb * 1024 * 1024) / 16000);
+    const blob = makeTestWav(seconds);
+    await assignSample(new File([blob], 'prueba_glenis_' + formatSize(blob.size) + '.wav', { type: 'audio/wav' }));
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const status = $('#voice-sample-status').textContent.trim();
+    const stored = state.voiceSample ? state.voiceSample.backend : 'nada';
+    voiceMessage('Prueba: ' + status + ' | guardado=' + stored, 'ok');
+    console.log('[voicecheck]', status, stored);
   }
 
   function clearSample() {
@@ -505,7 +575,12 @@
       state.sampleAudio.pause();
       state.sampleAudio = null;
     }
+    if (state.sampleUrl) {
+      URL.revokeObjectURL(state.sampleUrl);
+      state.sampleUrl = null;
+    }
     localStorage.removeItem(SAMPLE_STORE);
+    dbDelete().catch(() => {});
     state.voiceSample = null;
     renderSample();
     speechStatus('Muestra quitada: vuelve la voz del sistema.');
@@ -994,9 +1069,10 @@
     load();
     bind();
     $('#hands-free').checked = state.handsFree;
-    loadSample();
-    renderSample();
-    if (/[?&]voicecheck=1/.test(location.search)) runVoiceCheck();
+    loadSample().then(() => {
+      renderSample();
+      if (/[?&]voicecheck=1/.test(location.search)) runVoiceCheck();
+    });
     $('#m-spk').setAttribute('aria-pressed', String(state.tts));
     if (state.provider.baseUrl) {
       $('#endpoint').value = state.provider.baseUrl;
