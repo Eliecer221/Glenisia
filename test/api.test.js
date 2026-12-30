@@ -146,3 +146,13 @@ test('la CSP permite las fuentes tipograficas del diseno', async () => {
   assert.match(csp, /fonts\.googleapis\.com/);
   assert.match(csp, /fonts\.gstatic\.com/);
 });
+
+test('/api/config entrega el prompt del modo y no filtra la clave', async () => {
+  const res = await fetch(`${base}/api/config?mode=codigo`);
+  assert.equal(res.status, 200);
+  const cfg = await res.json();
+  assert.equal(cfg.mode, 'codigo');
+  assert.ok(cfg.systemPrompt.length > 100);
+  assert.equal(cfg.provider.apiKey, undefined);
+  assert.equal(typeof cfg.direct, 'boolean');
+});

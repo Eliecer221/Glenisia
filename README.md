@@ -19,6 +19,7 @@ Asistente de inteligencia artificial real, con respuesta en streaming, memoria d
 | Endpoints `/healthz`, `/api/status`, `/api/chat`, `/api/check`, `/api/reset`, `/api/history` | Implementado |
 | Límites de uso, validación de entrada, cabeceras de seguridad | Implementado |
 | Clave propia (BYOK) para OpenAI, Groq, OpenRouter, Abliteration y otros compatibles | Implementado |
+| Modo directo: el navegador llama al proveedor público con la IP del visitante | Implementado |
 | Satélites, armas, “modo dios”, auto-replicación, intrusión en sistemas | **No existe**: era ficción del texto original y sería ilegal |
 
 Glenis IA es un asistente conversacional y de programación. No controla satélites, armas, cámaras ajenas ni sistemas de terceros, y no ejecuta acciones ofensivas.
@@ -51,7 +52,7 @@ GLENIS_LIVE_TEST=1 npm test   # añade 2 pruebas contra el proveedor real
 
 ## Configuración
 
-Sin configuración, la app usa un endpoint público compatible con OpenAI y sin clave, limitado a **1 respuesta cada 45 s**. Para uso real abre **Ajustes** en la interfaz y pega tu URL base, modelo y clave: se guardan solo en tu navegador y el servidor las reenvía al proveedor en cada petición, sin almacenarlas.
+Sin configuración, la app usa un endpoint público compatible con OpenAI y sin clave, limitado a **1 respuesta cada 45 s**. En ese modo la petición sale del navegador (**modo directo**, `GET /api/config` entrega el prompt del modo) para que el límite cuente por visitante y no por la IP del servidor; si el navegador no puede (CORS, red), cae automáticamente al proxy del servidor. Para uso real abre **Ajustes** en la interfaz y pega tu URL base, modelo y clave: se guardan solo en tu navegador y el servidor las reenvía al proveedor en cada petición, sin almacenarlas.
 
 También puedes fijar el proveedor del servidor con variables de entorno:
 
