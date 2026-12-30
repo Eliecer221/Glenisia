@@ -22,6 +22,7 @@ const { MODES, normalizeMode } = require('./prompts');
 const { validateChat, validateSession, ValidationError } = require('./validate');
 const { transcribe, parseAudio, resolveSTTConnection, STTError } = require('./stt');
 const { VoiceError, resolveVoiceKey, cloneVoice, synthesize } = require('./voice');
+const { buildMessages: buildDevMessages, extractCode, DevStore } = require('./dev');
 
 const VERSION = require('../package.json').version;
 
@@ -44,7 +45,12 @@ function assetVersion() {
   return hash.digest('hex').slice(0, 10);
 }
 
-function createApp({ memory = new Memory(), knowledge = new Knowledge(), orbit = new OrbitConstellation() } = {}) {
+function createApp({
+  memory = new Memory(),
+  knowledge = new Knowledge(),
+  orbit = new OrbitConstellation(),
+  devStore = new DevStore(),
+} = {}) {
   const app = express();
   const startedAt = Date.now();
   const stats = { requests: 0, messages: 0, errors: 0, lastError: null, lastLatencyMs: null };
@@ -85,6 +91,7 @@ function createApp({ memory = new Memory(), knowledge = new Knowledge(), orbit =
 
   const shellPath = path.join(__dirname, '..', 'public', 'index.html');
   const consolePath = path.join(__dirname, '..', 'public', 'consola.html');
+  const devPath = path.join(__dirname, '..', 'public', 'desarrollo.html');
   const shellCache = { version: null, html: null };
 
   const pages = new Map([
@@ -92,9 +99,11 @@ function createApp({ memory = new Memory(), knowledge = new Knowledge(), orbit =
     ['/index.html', shellPath],
     ['/consola', consolePath],
     ['/consola.html', consolePath],
+    ['/desarrollo', devPath],
+    ['/desarrollo.html', devPath],
   ]);
 
-  app.get(['/', '/index.html', '/consola', '/consola.html'], (req, res, next) => {
+  app.get(['/', '/index.html', '/consola', '/consola.html', '/desarrollo', '/desarrollo.html'], (req, res, next) => {
     try {
       const version = assetVersion();
       if (shellCache.version !== version || !shellCache.pages) {
@@ -199,6 +208,68 @@ function createApp({ memory = new Memory(), knowledge = new Knowledge(), orbit =
     } catch (err) {
       next(err);
     }
+  });
+
+  app.post('/api/develop', chatLimiter, async (req, res, next) => {
+    try {
+      const body = req.body || {};
+      const goal = String(body.goal || '').trim();
+      if (goal.length < 8) {
+        throw new ValidationError('Describe el objetivo con al menos 8 caracteres.');
+      }
+      if (goal.length > 4000) {
+        throw new ValidationError('El objetivo es demasiado largo (máximo 4000 caracteres).');
+      }
+      const conn = resolveConnection(req.headers);
+      const messages = buildDevMessages({
+        goal,
+        language: String(body.language || '').slice(0, 40),
+        context: String(body.context || '').slice(0, 4000),
+      });
+      const started = Date.now();
+      const text = await chatOnce(messages, { temperature: 0.35, conn });
+      const { blocks, prose } = extractCode(text);
+      stats.requests += 1;
+      res.json({
+        ok: true,
+        goal,
+        language: body.language || '',
+        blocks,
+        prose,
+        raw: text,
+        model: conn.model,
+        provider: conn.base,
+        elapsedMs: Date.now() - started,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/develop/proposals', (req, res) => {
+    res.json({ ok: true, proposals: devStore.list(20) });
+  });
+
+  app.post('/api/develop/proposals', (req, res, next) => {
+    try {
+      const body = req.body || {};
+      const record = devStore.save({
+        goal: body.goal,
+        language: body.language,
+        model: body.model,
+        prose: body.prose,
+        blocks: Array.isArray(body.blocks) ? body.blocks : [],
+      });
+      res.json({ ok: true, proposal: { ...record, blocks: record.blocks.map((b) => ({ ...b, code: undefined })) } });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/develop/proposals/:id/approve', (req, res) => {
+    const record = devStore.approve(req.params.id);
+    if (!record) return res.status(404).json({ error: 'Propuesta no encontrada.' });
+    res.json({ ok: true, proposal: { id: record.id, status: record.status, approvedAt: record.approvedAt } });
   });
 
   app.post('/api/voice/clone', chatLimiter, async (req, res, next) => {

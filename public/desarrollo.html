@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Glenis IA · Auto-desarrollo</title>
+  <meta name="description" content="Taller de auto-desarrollo de Glenis IA: describe un objetivo, recibe código ejecutable y guárdalo como propuesta revisable." />
+  <meta name="theme-color" content="#0F1510" />
+  <meta name="color-scheme" content="dark light" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=DM+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css?v=__ASSET_VERSION__" />
+  <link rel="stylesheet" href="/desarrollo.css?v=__ASSET_VERSION__" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <a class="logo-link" href="/" title="Ir al chat">
+          <span class="logo" aria-hidden="true">
+            <svg viewBox="0 0 40 40" width="34" height="34">
+              <circle cx="20" cy="20" r="17" fill="none" stroke="#4EDEA3" stroke-width="2.2" />
+              <circle cx="20" cy="20" r="6.5" fill="#4EDEA3" />
+              <circle cx="20" cy="6.5" r="2.4" fill="#79DB8D" />
+            </svg>
+          </span>
+        </a>
+        <div class="brand-text">
+          <h1>Glenis <span>IA</span></h1>
+          <p>Auto-desarrollo · propuestas de código</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="dev-status" class="pill"><span class="dot"></span><span id="dev-status-text">Listo</span></span>
+        <a class="ghost" href="/">Chat</a>
+        <a class="ghost" href="/consola.html">Consola</a>
+        <a class="ghost" href="/?panel=orbit">Satélites</a>
+        <a class="ghost" href="/?panel=aprender">Aprender</a>
+        <a class="ghost" href="/?panel=agent">Agente</a>
+      </div>
+    </header>
+
+    <main class="dev-main">
+      <section class="dev-panel">
+        <h2>Qué debe construir Glenis</h2>
+        <p class="hint">
+          Describe el objetivo en concreto. Glenis devuelve archivos completos, con sus imports y sus pruebas,
+          y los deja como propuesta. Nada se ejecuta ni se aplica solo: tú revisas y apruebas.
+        </p>
+        <label class="field">
+          <span>Objetivo</span>
+          <textarea id="dev-goal" rows="5" placeholder="Ejemplo: añade a esta app un endpoint /api/tareas con CRUD en memoria, validación y tests en node:test."></textarea>
+        </label>
+        <div class="dev-row">
+          <label class="field">
+            <span>Lenguaje o plataforma</span>
+            <input id="dev-language" list="dev-languages" placeholder="javaScript / Node.js" />
+            <datalist id="dev-languages">
+              <option value="JavaScript / Node.js"></option>
+              <option value="TypeScript"></option>
+              <option value="Python"></option>
+              <option value="Java"></option>
+              <option value="C#"></option>
+              <option value="Go"></option>
+              <option value="Rust"></option>
+              <option value="SQL"></option>
+              <option value="HTML + CSS"></option>
+            </datalist>
+          </label>
+          <label class="field">
+            <span>Contexto o restricciones</span>
+            <input id="dev-context" placeholder="Sin dependencias nuevas, Node 20, tests con node:test" />
+          </label>
+        </div>
+        <div class="dev-actions">
+          <button id="dev-run" class="primary" type="button">Generar código</button>
+          <button id="dev-save" class="ghost" type="button" disabled>Guardar propuesta</button>
+          <button id="dev-clean" class="ghost" type="button">Limpiar</button>
+        </div>
+        <p id="dev-note" class="hint small">Sin plantillas ni respuestas preparadas: cada generación llama al modelo real configurado.</p>
+      </section>
+
+      <section class="dev-panel">
+        <div class="dev-head">
+          <h2>Resultado</h2>
+          <span id="dev-meta" class="mono">sin generar</span>
+        </div>
+        <div id="dev-output" class="dev-output" aria-live="polite">
+          <p class="hint">Aquí aparecerán los bloques de código con su ruta, botón de copiar y descarga.</p>
+        </div>
+        <div id="dev-prose" class="dev-prose"></div>
+      </section>
+
+      <section class="dev-panel">
+        <div class="dev-head">
+          <h2>Propuestas guardadas</h2>
+          <button id="dev-refresh" class="ghost" type="button">Actualizar</button>
+        </div>
+        <ul id="dev-list" class="dev-list"><li class="hint">Todavía no hay propuestas.</li></ul>
+        <p class="hint small">
+          Aprobar una propuesta solo cambia su estado a «aprobada»: el código en ejecución no se modifica desde aquí.
+          Para llevarla a producción se copia el archivo, se revisa y se abre un pull request en el repositorio.
+        </p>
+      </section>
+    </main>
+  </div>
+  <script src="/desarrollo.js?v=__ASSET_VERSION__"></script>
+</body>
+</html>

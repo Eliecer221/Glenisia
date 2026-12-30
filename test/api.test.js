@@ -445,6 +445,80 @@ test('la consola incluye el panel de voz clonada', async () => {
   }
 });
 
+test('el extractor reconoce vallas de código y rutas sueltas', () => {
+  const { extractCode } = require('../src/dev');
+  const fenced = extractCode('Mira:\n\n```js\n// src/a.js\nconsole.log(1);\n```\n\nListo.');
+  assert.equal(fenced.blocks.length, 1);
+  assert.equal(fenced.blocks[0].file, 'src/a.js');
+  assert.equal(fenced.prose, 'Mira:\n\nListo.');
+
+  const plain = extractCode('# /lib/iva.js\nfunction x() {}\n\n# /test/iva.test.js\nimport y from z\n\n# Ejecución\nCorre npm test.');
+  assert.deepEqual(plain.blocks.map((b) => b.file), ['/lib/iva.js', '/test/iva.test.js']);
+  assert.match(plain.prose, /Ejecución/);
+  assert.equal(plain.blocks[0].language, 'javascript');
+});
+
+test('el taller de desarrollo valida el objetivo', async () => {
+  const res = await fetch(`${base}/api/develop`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ goal: 'corto' }),
+  });
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error, /objetivo/i);
+});
+
+test('las propuestas se guardan, listan y aprueban', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'glenis-dev-'));
+  const { DevStore } = require('../src/dev');
+  const { createApp } = require('../src/app');
+  const local = createApp({ devStore: new DevStore(path.join(dir, 'dev.json')) });
+  const server = local.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  const address = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const saved = await (await fetch(`${address}/api/develop/proposals`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        goal: 'Añadir un endpoint de tareas',
+        language: 'JavaScript',
+        model: 'prueba',
+        prose: 'Se ejecuta con npm test.',
+        blocks: [{ language: 'javascript', file: 'src/tareas.js', code: 'module.exports = {};' }],
+      }),
+    })).json();
+    assert.equal(saved.ok, true);
+    assert.equal(saved.proposal.status, 'pendiente');
+
+    const listed = await (await fetch(`${address}/api/develop/proposals`)).json();
+    assert.equal(listed.proposals.length, 1);
+    assert.equal(listed.proposals[0].blocks[0].code, 'module.exports = {};');
+
+    const approved = await (await fetch(`${address}/api/develop/proposals/${saved.proposal.id}/approve`, {
+      method: 'POST',
+    })).json();
+    assert.equal(approved.proposal.status, 'aprobada');
+
+    const missing = await fetch(`${address}/api/develop/proposals/no-existe/approve`, { method: 'POST' });
+    assert.equal(missing.status, 404);
+  } finally {
+    server.close();
+  }
+});
+
+test('la pestaña de auto-desarrollo está enlazada y servida', async () => {
+  const page = await fetch(`${base}/desarrollo`);
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.ok(html.includes('id="dev-run"'));
+  assert.ok(html.includes('id="dev-goal"'));
+  for (const route of ['/', '/consola']) {
+    const shell = await (await fetch(`${base}${route}`)).text();
+    assert.ok(shell.includes('/desarrollo.html'), `${route} no enlaza la pestaña`);
+  }
+});
+
 test('el chat carga el módulo de voz compartido', async () => {
   const res = await fetch(`${base}/`);
   const html = await res.text();
