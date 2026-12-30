@@ -228,3 +228,79 @@ test('el HTML y el JS se revalidan para no servir una versión vieja', async () 
   const script = await fetch(`${base}/app.js`);
   assert.equal(script.headers.get('cache-control'), 'no-cache');
 });
+
+test('órbita: despliegue, telemetría y política de acciones', async () => {
+  const deploy = await fetch(`${base}/api/orbit/deploy`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Glenis-Eye-Test', altitudeKm: 550 }),
+  });
+  assert.equal(deploy.status, 201);
+  const sat = await deploy.json();
+  assert.equal(sat.name, 'Glenis-Eye-Test');
+  assert.ok(sat.current.speedKmS > 7.4 && sat.current.speedKmS < 7.7, 'velocidad LEO realista');
+  assert.ok(sat.periodMin > 94 && sat.periodMin < 97, 'periodo LEO realista');
+
+  const telemetry = await fetch(`${base}/api/orbit/command`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ satId: sat.id, action: 'TELEMETRY_SYNC' }),
+  });
+  assert.equal(telemetry.status, 200);
+  const state = await telemetry.json();
+  assert.ok(state.altitudeKm > 500 && state.altitudeKm < 600);
+
+  const denied = await fetch(`${base}/api/orbit/command`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ satId: sat.id, action: 'FIRE_WEAPON' }),
+  });
+  assert.equal(denied.status, 403);
+
+  const list = await fetch(`${base}/api/orbit`).then((r) => r.json());
+  assert.ok(list.satellites.some((s) => s.id === sat.id));
+  assert.ok(list.events.length >= 1);
+
+  const removed = await fetch(`${base}/api/orbit/${sat.id}`, { method: 'DELETE' });
+  assert.equal(removed.status, 200);
+});
+
+test('órbita: rechaza altitudes fuera de rango', async () => {
+  const low = await fetch(`${base}/api/orbit/deploy`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ altitudeKm: 50 }),
+  });
+  assert.equal(low.status, 400);
+  const high = await fetch(`${base}/api/orbit/deploy`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ altitudeKm: 9000 }),
+  });
+  assert.equal(high.status, 400);
+});
+
+test('órbita: predice el paso sobre la estación y el eclipse', async () => {
+  const deploy = await fetch(`${base}/api/orbit/deploy`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ altitudeKm: 550 }),
+  });
+  const sat = await deploy.json();
+
+  const pass = await fetch(`${base}/api/orbit/command`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ satId: sat.id, action: 'PASS_WINDOW' }),
+  }).then((r) => r.json());
+  assert.equal(pass.station, 'Caracas');
+  assert.ok(pass.pass === null || (pass.pass.maxElevationDeg >= 10 && pass.pass.durationSec > 0));
+
+  const power = await fetch(`${base}/api/orbit/command`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ satId: sat.id, action: 'POWER_ANALYSIS' }),
+  }).then((r) => r.json());
+  assert.ok(power.eclipseFraction >= 0 && power.eclipseFraction <= 1);
+  assert.ok(power.sunlitMinutesPerOrbit > 0);
+});

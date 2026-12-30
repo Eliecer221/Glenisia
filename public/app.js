@@ -451,6 +451,150 @@ No inventes cifras, fechas, nombres ni fuentes. Si algo no lo sabes, escribe "no
     await refreshKnowledge();
   }
 
+  /* ---------- Constelación orbital ---------- */
+
+  const orbitRefresh = { id: null };
+
+  function orbitStatus(text, kind) {
+    const el = $('#orbit-status');
+    el.className = 'modal-hint' + (kind ? ' ' + kind : '');
+    el.textContent = text;
+  }
+
+  function renderOrbit(data) {
+    const grid = $('#orbit-grid');
+    grid.innerHTML = '';
+
+    if (!data.satellites.length) {
+      grid.innerHTML = '<p class="entry-empty">Sin satélites en la constelación. Despliega el primero.</p>';
+    } else {
+      for (const sat of data.satellites) {
+        const card = document.createElement('div');
+        card.className = 'db-card sat-card';
+        card.innerHTML =
+          '<b>' + escapeHtml(sat.name) + ' <span class="badge">SIMULACIÓN</span></b>' +
+          '<div class="sat-line">' +
+          sat.current.altitudeKm + ' km · ' + sat.current.speedKmS + ' km/s<br />' +
+          'periodo ' + sat.periodMin + ' min · ' + sat.inclinationDeg + '°<br />' +
+          'lat ' + sat.current.lat + ' · lon ' + sat.current.lon + '<br />' +
+          (sat.current.sunlit ? 'sol directo' : 'en sombra') + ' · β ' + sat.current.betaDeg + '°' +
+          '</div>' +
+          '<button class="sat-del" type="button" data-id="' + escapeHtml(sat.id) + '" title="Quitar">×</button>';
+        grid.appendChild(card);
+      }
+    }
+
+    const select = $('#orbit-target');
+    const previous = select.value;
+    select.innerHTML = '';
+    for (const sat of data.satellites) {
+      const option = document.createElement('option');
+      option.value = sat.id;
+      option.textContent = sat.name;
+      select.appendChild(option);
+    }
+    if (previous && data.satellites.some((s) => s.id === previous)) select.value = previous;
+
+    const log = $('#orbit-log');
+    log.innerHTML = '';
+    for (const event of data.events) {
+      const item = document.createElement('li');
+      const time = new Date(event.at).toLocaleTimeString('es-ES');
+      item.innerHTML =
+        '<span>' + escapeHtml(time + ' · ' + event.satellite + ' · ' + event.detail) + '</span>' +
+        '<span class="log-status' + (event.status === 'OK' ? '' : ' denied') + '">' + escapeHtml(event.status) + '</span>';
+      log.appendChild(item);
+    }
+  }
+
+  async function refreshOrbit() {
+    const res = await fetch('/api/orbit', { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error('No se pudo leer la constelación.');
+    const data = await res.json();
+    renderOrbit(data);
+    return data;
+  }
+
+  async function openOrbit() {
+    $('#orbit').hidden = false;
+    orbitStatus('');
+    try {
+      const data = await refreshOrbit();
+      orbitStatus(
+        data.satellites.length + ' satélites · estación ' + data.station.name +
+        ' (' + data.station.lat + ', ' + data.station.lon + ')',
+      );
+    } catch (err) {
+      orbitStatus(err.message, 'bad');
+    }
+    clearInterval(orbitRefresh.id);
+    orbitRefresh.id = setInterval(() => {
+      if ($('#orbit').hidden) return;
+      refreshOrbit().catch(() => {});
+    }, 2000);
+  }
+
+  function closeOrbit() {
+    $('#orbit').hidden = true;
+    clearInterval(orbitRefresh.id);
+    orbitRefresh.id = null;
+  }
+
+  async function deploySatellite(event) {
+    event.preventDefault();
+    const name = $('#orbit-name').value.trim();
+    const altitudeKm = Number($('#orbit-alt').value);
+    orbitStatus('Calculando órbita…');
+    try {
+      const res = await fetch('/api/orbit/deploy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, altitudeKm }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'No se pudo desplegar.');
+      $('#orbit-name').value = '';
+      orbitStatus(
+        data.name + ': ' + data.current.altitudeKm + ' km · ' + data.current.speedKmS +
+        ' km/s · periodo ' + data.periodMin + ' min',
+        'ok',
+      );
+      await refreshOrbit();
+    } catch (err) {
+      orbitStatus(err.message, 'bad');
+    }
+  }
+
+  async function runOrbitCommand(event) {
+    event.preventDefault();
+    const satId = $('#orbit-target').value;
+    const action = $('#orbit-action').value;
+    if (!satId) {
+      orbitStatus('Despliega un satélite primero.', 'bad');
+      return;
+    }
+    orbitStatus('Calculando…');
+    try {
+      const res = await fetch('/api/orbit/command', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ satId, action }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'El cálculo falló.');
+      orbitStatus(data.message, 'ok');
+      await refreshOrbit();
+    } catch (err) {
+      orbitStatus(err.message, 'bad');
+    }
+  }
+
+  async function removeSatellite(id) {
+    const res = await fetch('/api/orbit/' + encodeURIComponent(id), { method: 'DELETE' });
+    if (!res.ok) throw new Error('No se pudo quitar el satélite.');
+    await refreshOrbit();
+  }
+
   /* ---------- Envío ---------- */
 
   function historyPayload(systemPrompt) {
@@ -867,6 +1011,20 @@ No inventes cifras, fechas, nombres ni fuentes. Si algo no lo sabes, escribe "no
   $('#btn-about').addEventListener('click', openAbout);
   $('#btn-about-2').addEventListener('click', openAbout);
   $('#btn-close-about').addEventListener('click', closeAbout);
+  $('#btn-orbit').addEventListener('click', openOrbit);
+  $('#btn-close-orbit').addEventListener('click', closeOrbit);
+  $('#orbit-form').addEventListener('submit', deploySatellite);
+  $('#orbit-cmd').addEventListener('submit', runOrbitCommand);
+  $('#orbit').addEventListener('click', (event) => { if (event.target.id === 'orbit') closeOrbit(); });
+  $('#orbit-grid').addEventListener('click', async (event) => {
+    const button = event.target.closest('.sat-del');
+    if (!button) return;
+    try {
+      await removeSatellite(button.dataset.id);
+    } catch (err) {
+      orbitStatus(err.message, 'bad');
+    }
+  });
   $('#btn-learn').addEventListener('click', openLearn);
   $('#btn-close-learn').addEventListener('click', closeLearn);
   $('#learn-form').addEventListener('submit', runResearch);
@@ -895,6 +1053,7 @@ No inventes cifras, fechas, nombres ni fuentes. Si algo no lo sabes, escribe "no
       closeAbout();
       closeSettings();
       closeLearn();
+      closeOrbit();
       if (state.busy && state.controller) state.controller.abort();
     }
   });
