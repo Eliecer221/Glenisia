@@ -117,7 +117,7 @@ async function synthesizeGemini({ text, voice, key, fetchImpl = fetch }) {
   if (!clean) throw new VoiceError('EMPTY_TEXT', 'No hay texto para leer.', 400);
   const voiceName = GEMINI_VOICES.includes(voice) ? voice : 'Kore';
 
-  const res = await fetchImpl(GEMINI_TTS_URL, {
+  const res = await fetchWithRetry(fetchImpl, GEMINI_TTS_URL, {
     method: 'POST',
     headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -155,6 +155,18 @@ async function synthesizeGemini({ text, voice, key, fetchImpl = fetch }) {
   return { audio: pcmToWav(pcm, { rate: rateMatch ? Number(rateMatch[1]) : 24000 }), contentType: 'audio/wav', voice: voiceName };
 }
 
+// Gemini devuelve 503/502 de vez en cuando: un reintento corto evita que el
+// usuario vea un fallo que se arregla solo.
+async function fetchWithRetry(fetchImpl, url, init, attempts = 2) {
+  let res = await fetchImpl(url, init);
+  for (let i = 1; i < attempts; i += 1) {
+    if (res.status !== 429 && res.status < 500) break;
+    await new Promise((resolve) => setTimeout(resolve, 700 * i));
+    res = await fetchImpl(url, init);
+  }
+  return res;
+}
+
 const GEMINI_STT_MODEL = process.env.GEMINI_STT_MODEL || 'gemini-3.5-flash-lite';
 const GEMINI_STT_URL = (model) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 const STT_MIME_OK = new Set([
@@ -185,7 +197,7 @@ async function transcribeGemini({ audio, mimeType, key, lang = 'es', fetchImpl =
     throw new VoiceError('BAD_MIME', `Gemini no acepta ${mime}. Usa WAV, MP3 u OGG.`, 415);
   }
 
-  const res = await fetchImpl(GEMINI_STT_URL(GEMINI_STT_MODEL), {
+  const res = await fetchWithRetry(fetchImpl, GEMINI_STT_URL(GEMINI_STT_MODEL), {
     method: 'POST',
     headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
     body: JSON.stringify({
