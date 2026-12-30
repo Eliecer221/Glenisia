@@ -1,0 +1,497 @@
+// Consola interactiva: expresión facial, voz real, proveedores y prueba en vivo.
+// Todo lo que muestra sale de /api o de una llamada real al modelo.
+(() => {
+  'use strict';
+
+  const STORE = { provider: 'glenis.provider', session: 'glenis.session', theme: 'glenis.theme' };
+
+  const EMOTIONS = [
+    {
+      id: 'serena',
+      name: 'Serena',
+      glyph: '◠',
+      desc: 'Equilibrio estable, lista para conversar contigo.',
+      tone: 'sereno y claro',
+      intensity: 60,
+      face: { eyeRy: 15, mouth: 'M118 186 Q150 200 182 186', brow: [0, 0] },
+    },
+    {
+      id: 'alegria',
+      name: 'Alegría',
+      glyph: '◡',
+      desc: 'Respuestas con energía y entusiasmo contenido.',
+      tone: 'cálido y optimista',
+      intensity: 88,
+      face: { eyeRy: 9, mouth: 'M112 178 Q150 214 188 178', brow: [-6, -6] },
+    },
+    {
+      id: 'curiosidad',
+      name: 'Curiosidad',
+      glyph: '?',
+      desc: 'Pregunta antes de afirmar; explora el problema.',
+      tone: 'curioso, con preguntas concretas',
+      intensity: 74,
+      face: { eyeRy: 17, mouth: 'M138 188 Q150 196 162 188', brow: [-10, 0] },
+    },
+    {
+      id: 'empatia',
+      name: 'Empatía',
+      glyph: '♡',
+      desc: 'Cuida el tono y reconoce lo que cuesta.',
+      tone: 'empático y paciente',
+      intensity: 80,
+      face: { eyeRy: 12, mouth: 'M120 190 Q150 202 180 190', brow: [4, 4] },
+    },
+    {
+      id: 'sorpresa',
+      name: 'Sorpresa',
+      glyph: '!',
+      desc: 'Marca lo inesperado en lugar de disimularlo.',
+      tone: 'sorprendido y directo',
+      intensity: 92,
+      face: { eyeRy: 19, mouth: 'M138 186 Q150 206 162 186 Q150 170 138 186', brow: [-12, -12] },
+    },
+    {
+      id: 'enfoque',
+      name: 'Enfoque',
+      glyph: '◎',
+      desc: 'Va al dato, al paso siguiente y a la prueba.',
+      tone: 'técnico y sin rodeos',
+      intensity: 96,
+      face: { eyeRy: 8, mouth: 'M126 190 L174 190', brow: [8, 8] },
+    },
+  ];
+
+  const PROVIDER_TAGS = {
+    groq: 'gratis',
+    openrouter: ':free',
+    gemini: 'flash',
+    huggingface: 'OSS',
+    together: 'llama',
+    cerebras: 'rápido',
+    ollama: 'local',
+    publico: 'abierto',
+  };
+
+  const ROUTES = [
+    { verb: 'GET', path: '/api/status', desc: 'Salud, proveedor y memoria del servidor' },
+    { verb: 'GET', path: '/api/providers', desc: 'Motores compatibles OpenAI, sin claves' },
+    { verb: 'POST', path: '/api/chat', desc: 'Conversación con memoria por sesión' },
+    { verb: 'POST', path: '/api/check', desc: 'Prueba real de conexión al motor' },
+    { verb: 'GET', path: '/api/knowledge', desc: 'GlenisDB: investigaciones y propuestas' },
+    { verb: 'GET', path: '/api/repo', desc: 'Commits y PRs del repositorio público' },
+    { verb: 'POST', path: '/api/orbit/deploy', desc: 'Despliegue orbital simulado' },
+    { verb: 'GET', path: '/api/orbit/state', desc: 'Constelación y telemetría actual' },
+  ];
+
+  const state = {
+    providers: [],
+    activeProvider: null,
+    provider: { baseUrl: '', model: '', apiKey: '' },
+    emotion: 'serena',
+    tts: false,
+    lastAnswer: '',
+    sessionId: null,
+  };
+
+  const $ = (selector) => document.querySelector(selector);
+
+  function store(key, value) {
+    try {
+      if (value === undefined) return localStorage.getItem(key);
+      localStorage.setItem(key, value);
+      return value;
+    } catch {
+      return null;
+    }
+  }
+
+  function load() {
+    state.sessionId = store(STORE.session) || crypto.randomUUID();
+    store(STORE.session, state.sessionId);
+    state.emotion = store('glenis.emotion') || 'serena';
+    state.tts = store('glenis.tts') === '1';
+    try {
+      const saved = JSON.parse(store(STORE.provider) || 'null');
+      if (saved) state.provider = { baseUrl: saved.baseUrl || '', model: saved.model || '', apiKey: saved.apiKey || '' };
+    } catch { /* almacenamiento bloqueado */ }
+    const theme = store(STORE.theme) || 'dark';
+    document.documentElement.dataset.theme = theme;
+  }
+
+  /* ---------- Expresión facial ---------- */
+
+  function drawFace(emotion) {
+    const face = emotion.face;
+    document.querySelectorAll('[data-eye]').forEach((eye) => {
+      eye.setAttribute('ry', String(face.eyeRy));
+      eye.setAttribute('rx', String(face.eyeRy > 14 ? 13 : 14));
+    });
+    $('[data-mouth]').setAttribute('d', face.mouth);
+    const brows = document.querySelectorAll('[data-brow]');
+    brows.forEach((brow, index) => {
+      const base = index === 0 ? 'M99 106 Q112 100 125 104' : 'M175 104 Q188 100 201 106';
+      const shift = face.brow[index] || 0;
+      const [x1, y1, cx, cy, x2, y2] = base.match(/-?\d+/g).map(Number);
+      brow.setAttribute('d', `M${x1} ${y1 + shift} Q${cx} ${cy + shift} ${x2} ${y2 + shift}`);
+    });
+    $('#glenis-face').dataset.emotion = emotion.id;
+    $('#stage-glyph').textContent = emotion.glyph;
+    $('#stage-name').textContent = emotion.name;
+    $('#stage-desc').textContent = emotion.desc;
+    $('#stage-intensity').textContent = emotion.intensity + '%';
+    $('#tone-line').textContent = `Tono activo: ${emotion.name} · intensidad ${emotion.intensity}%`;
+    $('#expression-sync').textContent = 'Sincronizada';
+  }
+
+  function renderChips() {
+    const container = $('#emotion-chips');
+    container.innerHTML = '';
+    EMOTIONS.forEach((emotion) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'chip';
+      button.dataset.emotion = emotion.id;
+      button.setAttribute('aria-pressed', String(emotion.id === state.emotion));
+      button.innerHTML = '<span class="glyph" aria-hidden="true">' + emotion.glyph + '</span>' + emotion.name;
+      button.addEventListener('click', () => {
+        state.emotion = emotion.id;
+        store('glenis.emotion', emotion.id);
+        container.querySelectorAll('.chip').forEach((chip) => {
+          chip.setAttribute('aria-pressed', String(chip.dataset.emotion === emotion.id));
+        });
+        drawFace(emotion);
+      });
+      container.appendChild(button);
+    });
+  }
+
+  function currentEmotion() {
+    return EMOTIONS.find((emotion) => emotion.id === state.emotion) || EMOTIONS[0];
+  }
+
+  /* ---------- Voz ---------- */
+
+  function supportsVoice() {
+    return typeof window.speechSynthesis === 'object' && typeof window.SpeechSynthesisUtterance === 'function';
+  }
+
+  function renderVoice() {
+    const button = $('#voice-toggle');
+    button.setAttribute('aria-pressed', String(state.tts));
+    button.disabled = !supportsVoice();
+    $('#voice-icon-on').hidden = !state.tts;
+    $('#voice-icon-off').hidden = state.tts;
+    if (!supportsVoice()) button.title = 'Este navegador no expone voz (speechSynthesis)';
+  }
+
+  function speak(text) {
+    if (!supportsVoice() || !text) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(String(text).slice(0, 700));
+    utterance.lang = 'es-ES';
+    utterance.rate = 1.02;
+    window.speechSynthesis.speak(utterance);
+  }
+
+  /* ---------- Proveedores ---------- */
+
+  async function loadProviders() {
+    const res = await fetch('/api/providers', { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error('No se pudo leer el catálogo de motores.');
+    const data = await res.json();
+    state.providers = Array.isArray(data.providers) ? data.providers : [];
+    renderProviders();
+    return state.providers;
+  }
+
+  function renderProviders() {
+    const grid = $('#provider-grid');
+    grid.innerHTML = '';
+    state.providers.forEach((provider) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'provider-btn';
+      button.dataset.provider = provider.id;
+      const tag = PROVIDER_TAGS[provider.id] || (provider.keyHint ? provider.keyHint.replace(/\.\.\.$/, '') : 'clave');
+      button.setAttribute('aria-pressed', String(state.provider.baseUrl === provider.baseUrl));
+      button.innerHTML = '<span>' + provider.label + '</span><small>' + tag + '</small>';
+      button.addEventListener('click', () => applyProvider(provider));
+      grid.appendChild(button);
+    });
+    $('#provider-count').textContent = state.providers.length + ' motores';
+    const active = state.providers.find((provider) => provider.baseUrl === state.provider.baseUrl);
+    if (active) state.activeProvider = active;
+  }
+
+  function applyProvider(provider) {
+    state.activeProvider = provider;
+    $('#endpoint').value = provider.baseUrl;
+    const modelSelect = $('#model');
+    modelSelect.innerHTML = '';
+    (provider.models || []).forEach((model) => {
+      const option = document.createElement('option');
+      option.value = model;
+      option.textContent = model;
+      modelSelect.appendChild(option);
+    });
+    if (state.provider.model && (provider.models || []).includes(state.provider.model)) {
+      modelSelect.value = state.provider.model;
+    }
+    $('#apikey').placeholder = provider.keyHint || 'clave…';
+    document.querySelectorAll('.provider-btn').forEach((button) => {
+      button.setAttribute('aria-pressed', String(button.dataset.provider === provider.id));
+    });
+    const feedback = $('#provider-feedback');
+    feedback.className = 'hint';
+    feedback.textContent = provider.free
+      ? `${provider.label}: ${provider.free}. Pega tu clave y pulsa Guardar y probar.`
+      : `${provider.label}. Pega tu clave y pulsa Guardar y probar.`;
+  }
+
+  function saveProvider(event) {
+    event.preventDefault();
+    state.provider = {
+      baseUrl: $('#endpoint').value.trim().replace(/\/+$/, ''),
+      model: $('#model').value.trim(),
+      apiKey: $('#apikey').value.trim(),
+    };
+    store(STORE.provider, JSON.stringify(state.provider));
+    updateEngineBadge();
+    testProvider();
+  }
+
+  function providerHeaders() {
+    const provider = state.provider;
+    if (!provider.baseUrl || !provider.apiKey) return {};
+    const headers = { 'x-glenis-base': provider.baseUrl, 'x-glenis-key': provider.apiKey };
+    if (provider.model) headers['x-glenis-model'] = provider.model;
+    return headers;
+  }
+
+  const isCustom = () => Boolean(state.provider.baseUrl && state.provider.apiKey);
+
+  async function testProvider() {
+    const feedback = $('#provider-feedback');
+    feedback.className = 'hint';
+    feedback.textContent = 'Probando conexión real…';
+    const startedAt = performance.now();
+    try {
+      const res = await fetch('/api/check', {
+        method: 'POST',
+        headers: Object.assign({ 'Content-Type': 'application/json' }, providerHeaders()),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Error ' + res.status);
+      const ms = Math.round(performance.now() - startedAt);
+      feedback.className = 'hint ok';
+      feedback.textContent = `Conectado a ${data.provider || 'motor'} · modelo ${data.model || '—'} · ${ms} ms` +
+        (data.sample ? ` · «${String(data.sample).slice(0, 60)}»` : '');
+      $('#latency-badge').textContent = `Conexión · ${ms} ms`;
+    } catch (err) {
+      feedback.className = 'hint error';
+      feedback.textContent = String(err.message || err) + ' · se mantiene el motor público sin clave.';
+    }
+  }
+
+  function clearKey() {
+    state.provider = { baseUrl: '', model: '', apiKey: '' };
+    store(STORE.provider, JSON.stringify(state.provider));
+    store(STORE.provider, JSON.stringify(state.provider));
+    $('#apikey').value = '';
+    $('#provider-feedback').className = 'hint';
+    $('#provider-feedback').textContent = 'Clave borrada: se usará el proveedor público sin clave.';
+    document.querySelectorAll('.provider-btn').forEach((button) => button.setAttribute('aria-pressed', 'false'));
+    updateEngineBadge();
+  }
+
+  function updateEngineBadge() {
+    const badge = $('#engine-badge');
+    if (isCustom()) {
+      badge.textContent = (state.provider.model || 'motor propio') ;
+      return;
+    }
+    badge.textContent = 'Motor público sin clave';
+  }
+
+  /* ---------- Prueba en vivo ---------- */
+
+  async function askModel(prompt) {
+    if (isCustom()) {
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: Object.assign({ 'Content-Type': 'application/json' }, providerHeaders()),
+        body: JSON.stringify({ sessionId: state.sessionId, message: prompt, mode: 'asistente', stream: false }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'El servidor devolvió ' + res.status + '.');
+      return { text: String(data.reply || ''), model: state.provider.model };
+    }
+
+    const cfgRes = await fetch('/api/config?mode=asistente', { headers: { Accept: 'application/json' } });
+    if (!cfgRes.ok) throw new Error('No hay configuración del proveedor público.');
+    const cfg = await cfgRes.json();
+
+    const res = await fetch(cfg.provider.baseUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: cfg.provider.model,
+        temperature: 0.6,
+        stream: false,
+        messages: [
+          { role: 'system', content: cfg.systemPrompt },
+          { role: 'user', content: prompt },
+        ],
+      }),
+    });
+    if (!res.ok) throw new Error('El proveedor respondió ' + res.status + '.');
+    const data = await res.json();
+    const text = String((data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '');
+    if (!text) throw new Error('El proveedor devolvió una respuesta vacía.');
+    return { text, model: cfg.provider.model };
+  }
+
+  async function sendPrompt(event) {
+    event.preventDefault();
+    const input = $('#live-prompt');
+    const text = input.value.trim();
+    if (!text) return;
+    const emotion = currentEmotion();
+    const output = $('#live-output');
+    output.className = 'output';
+    output.textContent = `Enviando a ${isCustom() ? 'tu motor' : 'el motor público'} con tono ${emotion.name.toLowerCase()}…`;
+    $('#latency-badge').textContent = 'Midiendo…';
+
+    const startedAt = performance.now();
+    try {
+      const answer = await askModel(
+        `Mantén un tono ${emotion.tone} en la respuesta, sin decirlo. Pregunta del usuario: ${text}`,
+      );
+      const ms = Math.round(performance.now() - startedAt);
+      state.lastAnswer = answer.text;
+      output.textContent = answer.text + `\n\n— ${answer.model || 'motor'} · ${ms} ms`;
+      $('#latency-badge').textContent = `Respuesta · ${ms} ms`;
+      if (state.tts) speak(answer.text);
+    } catch (err) {
+      const ms = Math.round(performance.now() - startedAt);
+      output.className = 'output error';
+      output.textContent = String(err.message || err);
+      $('#latency-badge').textContent = `Error · ${ms} ms`;
+    }
+  }
+
+  /* ---------- Rutas y telemetría ---------- */
+
+  function renderRoutes() {
+    const list = $('#routes-list');
+    list.innerHTML = '';
+    ROUTES.forEach((route) => {
+      const item = document.createElement('li');
+      const verb = document.createElement('span');
+      verb.className = 'verb';
+      verb.textContent = route.verb;
+      const code = document.createElement('code');
+      code.textContent = route.path;
+      const desc = document.createElement('span');
+      desc.className = 'desc';
+      desc.textContent = route.desc;
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.textContent = 'copiar';
+      copy.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(route.path);
+          copy.textContent = 'copiado';
+          setTimeout(() => { copy.textContent = 'copiar'; }, 1200);
+        } catch {
+          copy.textContent = 'sin permiso';
+        }
+      });
+      item.append(verb, code, desc, copy);
+      list.appendChild(item);
+    });
+  }
+
+  async function refreshStatus() {
+    try {
+      const res = await fetch('/api/status', { headers: { Accept: 'application/json' } });
+      if (!res.ok) throw new Error('status');
+      const data = await res.json();
+      $('#t-state').textContent = data.status === 'operational' ? 'Operativo' : String(data.status);
+      $('#t-sessions').textContent = String(data.sessions ?? 0);
+      const seconds = Number(data.uptimeSeconds || 0);
+      const minutes = Math.floor(seconds / 60);
+      $('#t-uptime').textContent = minutes < 60
+        ? minutes + ' min'
+        : Math.floor(minutes / 60) + ' h ' + (minutes % 60) + ' min';
+      const provider = data.provider || {};
+      if (!isCustom()) {
+        $('#engine-badge').textContent = provider.label ? provider.label : 'Motor público sin clave';
+      }
+    } catch {
+      $('#t-state').textContent = 'sin datos';
+    }
+  }
+
+  /* ---------- Arranque ---------- */
+
+  function bind() {
+    renderChips();
+    drawFace(currentEmotion());
+    renderVoice();
+    renderRoutes();
+
+    $('#voice-toggle').addEventListener('click', () => {
+      state.tts = !state.tts;
+      store('glenis.tts', state.tts ? '1' : '0');
+      renderVoice();
+      if (state.tts) speak('Voz activada. Puedes pedirme lo que necesites.');
+      else if (supportsVoice()) window.speechSynthesis.cancel();
+    });
+
+    $('#theme-btn').addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+      document.documentElement.dataset.theme = next;
+      store(STORE.theme, next);
+    });
+
+    $('#provider-form').addEventListener('submit', saveProvider);
+    $('#clear-key').addEventListener('click', clearKey);
+    $('#live-form').addEventListener('submit', sendPrompt);
+    $('#speak-answer').addEventListener('click', () => speak(state.lastAnswer || $('#live-output').textContent));
+    $('#copy-answer').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(state.lastAnswer || '');
+        $('#copy-answer').textContent = 'Copiado';
+        setTimeout(() => { $('#copy-answer').textContent = 'Copiar respuesta'; }, 1200);
+      } catch {
+        $('#copy-answer').textContent = 'Sin permiso';
+      }
+    });
+  }
+
+  async function start() {
+    load();
+    bind();
+    if (state.provider.baseUrl) {
+      $('#endpoint').value = state.provider.baseUrl;
+      $('#apikey').value = state.provider.apiKey || '';
+    }
+    try {
+      await loadProviders();
+      const saved = state.providers.find((provider) => provider.baseUrl === state.provider.baseUrl);
+      const fallback = saved || state.providers.find((provider) => provider.id === 'publico') || state.providers[0];
+      if (fallback) applyProvider(fallback);
+      if (state.provider.baseUrl && state.provider.model) $('#model').value = state.provider.model;
+    } catch (err) {
+      $('#provider-feedback').className = 'hint error';
+      $('#provider-feedback').textContent = String(err.message || err);
+    }
+    updateEngineBadge();
+    refreshStatus();
+    setInterval(refreshStatus, 30000);
+  }
+
+  start();
+})();

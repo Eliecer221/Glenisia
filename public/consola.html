@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Glenis IA — Consola interactiva</title>
+  <meta name="description" content="Consola de Glenis IA: expresión facial, voz, motores de IA en la nube y prueba en vivo con latencia real." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=DM+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=__ASSET_VERSION__" />
+  <link rel="stylesheet" href="/consola.css?v=__ASSET_VERSION__" />
+</head>
+<body class="console-body">
+
+  <header class="console-header">
+    <div class="console-header-inner">
+      <a class="brand" href="/" aria-label="Volver al chat de Glenis IA">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 3a4 4 0 0 1 4 4v1.2c1.7.7 3 2.5 3 4.8v3.3a1 1 0 0 1-1.4.9L15 16h-6l-2.6 1.2A1 1 0 0 1 5 16.3V13c0-2.3 1.3-4.1 3-4.8V7a4 4 0 0 1 4-4Z" fill="currentColor"/><circle cx="9.5" cy="12" r="1.3" fill="#003916"/><circle cx="14.5" cy="12" r="1.3" fill="#003916"/></svg>
+        </span>
+        <span class="brand-name">Glenis IA</span>
+        <span class="brand-version">v6.0</span>
+      </a>
+
+      <nav class="console-nav" aria-label="Navegación principal">
+        <a href="/">Chat</a>
+        <a href="/consola.html" aria-current="page">Consola</a>
+        <a href="/?panel=orbit">Satélites</a>
+        <a href="/?panel=aprender">Aprender</a>
+        <a href="/?panel=agent">Agente</a>
+      </nav>
+
+      <div class="console-header-actions">
+        <span class="status-pill"><span class="dot" aria-hidden="true"></span><span id="engine-badge">Comprobando motor…</span></span>
+        <button id="theme-btn" class="icon-btn" type="button" aria-label="Cambiar tema claro u oscuro" title="Tema">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4V2m0 20v-2m8-8h2M2 12h2m13.7-5.7 1.4-1.4M4.9 19.1l1.4-1.4m11.4 0 1.4 1.4M4.9 4.9l1.4 1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>
+        </button>
+        <button id="voice-toggle" class="icon-btn" type="button" aria-pressed="false" aria-label="Activar o silenciar la voz de Glenis" title="Voz">
+          <svg id="voice-icon-on" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" hidden><path d="M4 9h3l4-4v14l-4-4H4z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>
+          <svg id="voice-icon-off" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 9h3l4-4v14l-4-4H4z" fill="currentColor"/><path d="m16 9 5 6m0-6-5 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="console-main">
+
+    <section class="col-left">
+      <article class="card stage-card">
+        <div class="stage">
+          <svg id="glenis-face" viewBox="0 0 300 300" role="img" aria-label="Expresión facial ilustrada de Glenis IA" class="face" data-emotion="serena">
+            <defs>
+              <radialGradient id="faceGlow" cx="50%" cy="38%" r="62%">
+                <stop offset="0%" stop-color="var(--primary)" stop-opacity="0.42" />
+                <stop offset="100%" stop-color="var(--primary)" stop-opacity="0" />
+              </radialGradient>
+            </defs>
+            <circle cx="150" cy="150" r="140" fill="url(#faceGlow)" />
+            <circle cx="150" cy="150" r="104" class="face-shell" />
+            <g class="face-eyes">
+              <ellipse cx="112" cy="132" rx="13" ry="15" class="face-eye" data-eye="left" />
+              <ellipse cx="188" cy="132" rx="13" ry="15" class="face-eye" data-eye="right" />
+            </g>
+            <path d="M150 141 L150 160" class="face-nose" />
+            <path data-mouth d="M118 186 Q150 200 182 186" class="face-mouth" />
+            <path data-brow="left" d="M99 106 Q112 100 125 104" class="face-brow" />
+            <path data-brow="right" d="M175 104 Q188 100 201 106" class="face-brow" />
+          </svg>
+
+          <div class="stage-overlay">
+            <div class="stage-copy">
+              <div class="stage-title-row">
+                <span class="stage-glyph" id="stage-glyph" aria-hidden="true">◠</span>
+                <h1 id="stage-name">Serena</h1>
+              </div>
+              <p id="stage-desc">Equilibrio estable, lista para conversar contigo.</p>
+            </div>
+            <div class="stage-meter">
+              <span class="meter-label">Intensidad del tono</span>
+              <span class="meter-value" id="stage-intensity">60%</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="chips-block">
+          <div class="chips-head">
+            <span class="hint">Expresión activa</span>
+            <span class="mono ok" id="expression-sync">Sincronizada</span>
+          </div>
+          <div id="emotion-chips" class="chips" role="group" aria-label="Selector de expresión de Glenis"></div>
+          <p class="hint small">
+            La expresión es una ilustración que cambia en pantalla; el tono sí viaja al modelo en cada mensaje.
+          </p>
+        </div>
+      </article>
+
+      <div class="telemetry">
+        <article class="card telemetry-card">
+          <span class="hint">Estado</span>
+          <strong id="t-state">—</strong>
+        </article>
+        <article class="card telemetry-card">
+          <span class="hint">Sesiones servidor</span>
+          <strong id="t-sessions">—</strong>
+        </article>
+        <article class="card telemetry-card">
+          <span class="hint">En línea</span>
+          <strong id="t-uptime">—</strong>
+        </article>
+      </div>
+    </section>
+
+    <section class="col-right">
+
+      <article class="card">
+        <header class="card-head">
+          <div>
+            <span class="mono accent">ENRUTADOR MULTI-IA</span>
+            <h2>Motores de IA en la nube</h2>
+          </div>
+          <span class="mono" id="provider-count">—</span>
+        </header>
+
+        <div id="provider-grid" class="provider-grid" role="group" aria-label="Proveedores de IA"></div>
+
+        <form id="provider-form" class="provider-form">
+          <label class="field">
+            <span class="hint">Endpoint API</span>
+            <input id="endpoint" type="url" spellcheck="false" placeholder="https://api.groq.com/openai/v1/chat/completions" />
+          </label>
+          <label class="field">
+            <span class="hint">Modelo</span>
+            <select id="model"></select>
+          </label>
+          <label class="field">
+            <span class="hint">Clave API (se guarda solo en este navegador)</span>
+            <input id="apikey" type="password" spellcheck="false" placeholder="gsk_… (vacío = proveedor público)" />
+          </label>
+          <div class="form-actions">
+            <button class="btn primary" type="submit">Guardar y probar</button>
+            <button class="btn ghost" type="button" id="clear-key">Quitar clave</button>
+          </div>
+          <p id="provider-feedback" class="hint" role="status">Elige un motor para rellenar el endpoint y el modelo.</p>
+        </form>
+      </article>
+
+      <article class="card">
+        <header class="card-head">
+          <div>
+            <span class="mono accent">PRUEBA EN VIVO</span>
+            <h2>Habla con el motor activo</h2>
+          </div>
+          <span class="mono" id="latency-badge">Listo · 0 ms</span>
+        </header>
+
+        <form id="live-form" class="live-form">
+          <input id="live-prompt" type="text" value="Saluda como Glenis IA y di qué motor está activo." aria-label="Mensaje de prueba" />
+          <button class="btn primary" type="submit">Enviar</button>
+        </form>
+
+        <p class="hint" id="tone-line">Tono activo: Serena · intensidad 60%</p>
+        <pre id="live-output" class="output">Escribe y pulsa Enviar: la llamada es real y verás la latencia medida aquí mismo.</pre>
+        <div class="form-actions">
+          <button class="btn ghost" type="button" id="speak-answer">Leer en voz alta</button>
+          <button class="btn ghost" type="button" id="copy-answer">Copiar respuesta</button>
+        </div>
+      </article>
+
+      <article class="card">
+        <header class="card-head">
+          <div>
+            <span class="mono accent">BACKEND REAL</span>
+            <h2>Lo que esta app expone</h2>
+          </div>
+        </header>
+        <ul class="routes" id="routes-list"></ul>
+        <p class="hint small">
+          Estas rutas son las que responden en este mismo dominio. Nada de blueprint decorativo.
+        </p>
+      </article>
+    </section>
+  </main>
+
+  <footer class="console-footer">
+    <span id="footer-hint">Glenis IA es un asistente conversacional. No controla satélites, armas ni cámaras de terceros.</span>
+    <a href="/">Ir al chat completo</a>
+  </footer>
+
+  <script src="/consola.js?v=__ASSET_VERSION__"></script>
+</body>
+</html>

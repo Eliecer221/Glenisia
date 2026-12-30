@@ -32,7 +32,7 @@ const PUBLIC_PROVIDER_ORIGINS = ['https://text.pollinations.ai'];
 function assetVersion() {
   const publicDir = path.join(__dirname, '..', 'public');
   const hash = crypto.createHash('sha1');
-  for (const file of ['app.js', 'styles.css']) {
+  for (const file of ['app.js', 'styles.css', 'consola.js', 'consola.css']) {
     try {
       hash.update(fs.readFileSync(path.join(publicDir, file)));
     } catch {
@@ -74,19 +74,30 @@ function createApp({ memory = new Memory(), knowledge = new Knowledge(), orbit =
   app.use(express.json({ limit: '32kb' }));
 
   const shellPath = path.join(__dirname, '..', 'public', 'index.html');
+  const consolePath = path.join(__dirname, '..', 'public', 'consola.html');
   const shellCache = { version: null, html: null };
 
-  app.get(['/', '/index.html'], (req, res, next) => {
+  const pages = new Map([
+    ['/', shellPath],
+    ['/index.html', shellPath],
+    ['/consola', consolePath],
+    ['/consola.html', consolePath],
+  ]);
+
+  app.get(['/', '/index.html', '/consola', '/consola.html'], (req, res, next) => {
     try {
       const version = assetVersion();
-      if (shellCache.version !== version || !shellCache.html) {
+      if (shellCache.version !== version || !shellCache.pages) {
         shellCache.version = version;
-        shellCache.html = fs
-          .readFileSync(shellPath, 'utf8')
-          .replaceAll('__ASSET_VERSION__', version);
+        shellCache.pages = new Map(
+          [...pages].map(([route, file]) => [
+            route,
+            fs.readFileSync(file, 'utf8').replaceAll('__ASSET_VERSION__', version),
+          ]),
+        );
       }
       res.setHeader('Cache-Control', 'no-cache');
-      res.type('html').send(shellCache.html);
+      res.type('html').send(shellCache.pages.get(req.path));
     } catch (err) {
       next(err);
     }

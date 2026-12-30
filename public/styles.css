@@ -223,6 +223,7 @@ button { cursor: pointer; }
   transition: background 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out, transform 120ms ease-out;
 }
 .ghost:hover { background: var(--s-high); border-color: var(--outline); }
+a.ghost { display: inline-flex; align-items: center; text-decoration: none; }
 .primary {
   border: none;
   background: var(--primary);
