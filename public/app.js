@@ -271,6 +271,186 @@
     };
   }
 
+  /* ---------- Auto-desarrollo ---------- */
+
+  function researchPrompt(topic) {
+    return `Investiga y sintetiza este tema para tu propia base de conocimiento: "${topic}".
+
+Devuelve Markdown breve y concreto con este formato:
+## Resumen
+Tres frases.
+## Puntos clave
+De 5 a 8 viñetas.
+## Riesgos y límites
+De 2 a 4 viñetas.
+## Qué falta por comprobar
+De 2 a 4 viñetas.
+
+No inventes cifras, fechas, nombres ni fuentes. Si algo no lo sabes, escribe "no verificado".`;
+  }
+
+  function currentModelLabel() {
+    const provider = (state.status && state.status.provider) || {};
+    return String(state.provider.model || provider.model || '');
+  }
+
+  async function askText(prompt) {
+    if (isCustomProvider()) {
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: Object.assign({ 'Content-Type': 'application/json' }, providerHeaders()),
+        body: JSON.stringify({ sessionId: state.sessionId, message: prompt, mode: 'preciso', stream: false }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'El servidor devolvió ' + res.status + '.');
+      }
+      const data = await res.json();
+      return String(data.reply || '');
+    }
+
+    const cfgRes = await fetch('/api/config?mode=preciso', { headers: { Accept: 'application/json' } });
+    if (!cfgRes.ok) throw new Error('No hay configuración del proveedor.');
+    const cfg = await cfgRes.json();
+
+    const res = await fetch(cfg.provider.baseUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: cfg.provider.model,
+        temperature: 0.2,
+        stream: false,
+        messages: [
+          { role: 'system', content: cfg.systemPrompt },
+          { role: 'user', content: prompt },
+        ],
+      }),
+    });
+    if (!res.ok) throw new Error('El proveedor respondió ' + res.status + '.');
+    const data = await res.json();
+    const message = data && data.choices && data.choices[0] && data.choices[0].message;
+    return String((message && message.content) || '');
+  }
+
+  function renderKnowledge(summary, entries) {
+    const grid = $('#learn-collections');
+    grid.innerHTML = '';
+    for (const item of summary.collections) {
+      const card = document.createElement('div');
+      card.className = 'db-card';
+      card.innerHTML =
+        '<b>' + escapeHtml(item.name) + '</b>' +
+        '<span>' + item.count + '</span>' +
+        '<small>' + (item.count === 1 ? 'registro' : 'registros') + '</small>';
+      grid.appendChild(card);
+    }
+
+    const list = $('#learn-entries');
+    list.innerHTML = '';
+    if (!entries.length) {
+      const empty = document.createElement('li');
+      empty.className = 'entry-empty';
+      empty.textContent = 'Todavía no hay registros. Investiga un tema para crear el primero.';
+      list.appendChild(empty);
+      return;
+    }
+
+    for (const entry of entries) {
+      const item = document.createElement('li');
+      item.className = 'entry';
+      const when = new Date(entry.createdAt).toLocaleString('es-ES');
+      item.innerHTML =
+        '<details>' +
+        '<summary><span>' + escapeHtml(entry.topic) + '</span>' +
+        '<span class="entry-time">' + escapeHtml(when) + '</span></summary>' +
+        '<div class="entry-body"></div>' +
+        '<div class="entry-actions"><button class="entry-delete" type="button" data-id="' +
+        escapeHtml(entry.id) + '">Borrar</button></div>' +
+        '</details>';
+      item.querySelector('.entry-body').innerHTML = renderMarkdown(entry.content || '');
+      list.appendChild(item);
+    }
+  }
+
+  async function refreshKnowledge() {
+    const summaryRes = await fetch('/api/knowledge', { headers: { Accept: 'application/json' } });
+    if (!summaryRes.ok) throw new Error('No se pudo leer la base de datos.');
+    const summary = await summaryRes.json();
+
+    const entriesRes = await fetch('/api/knowledge/entries?limit=10', { headers: { Accept: 'application/json' } });
+    const entries = entriesRes.ok ? (await entriesRes.json()).entries || [] : [];
+
+    renderKnowledge(summary, entries);
+    return summary;
+  }
+
+  async function openLearn() {
+    $('#learn').hidden = false;
+    const status = $('#learn-status');
+    status.className = 'modal-hint';
+    status.textContent = '';
+    try {
+      const summary = await refreshKnowledge();
+      status.textContent = summary.total + ' registros en la base propia.';
+    } catch (err) {
+      status.className = 'modal-hint bad';
+      status.textContent = err.message;
+    }
+    $('#learn-topic').focus();
+  }
+
+  function closeLearn() {
+    $('#learn').hidden = true;
+  }
+
+  async function runResearch(event) {
+    event.preventDefault();
+    const topic = $('#learn-topic').value.trim();
+    const status = $('#learn-status');
+    const button = $('#learn-submit');
+
+    if (topic.length < 3) {
+      status.className = 'modal-hint bad';
+      status.textContent = 'Escribe un tema de al menos 3 caracteres.';
+      return;
+    }
+
+    button.disabled = true;
+    status.className = 'modal-hint';
+    status.textContent = 'Investigando con el modelo…';
+
+    try {
+      const content = await askText(researchPrompt(topic));
+      if (!content.trim()) throw new Error('El modelo devolvió una respuesta vacía.');
+
+      const res = await fetch('/api/knowledge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic, content, model: currentModelLabel() }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'No se pudo guardar en la base.');
+      }
+
+      $('#learn-topic').value = '';
+      status.className = 'modal-hint ok';
+      status.textContent = 'Guardado en GlenisDB.';
+      await refreshKnowledge();
+    } catch (err) {
+      status.className = 'modal-hint bad';
+      status.textContent = 'No se pudo completar: ' + err.message;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function deleteEntry(id) {
+    const res = await fetch('/api/knowledge/' + encodeURIComponent(id), { method: 'DELETE' });
+    if (!res.ok) throw new Error('No se pudo borrar el registro.');
+    await refreshKnowledge();
+  }
+
   /* ---------- Envío ---------- */
 
   function historyPayload(systemPrompt) {
@@ -687,6 +867,21 @@
   $('#btn-about').addEventListener('click', openAbout);
   $('#btn-about-2').addEventListener('click', openAbout);
   $('#btn-close-about').addEventListener('click', closeAbout);
+  $('#btn-learn').addEventListener('click', openLearn);
+  $('#btn-close-learn').addEventListener('click', closeLearn);
+  $('#learn-form').addEventListener('submit', runResearch);
+  $('#learn').addEventListener('click', (event) => { if (event.target.id === 'learn') closeLearn(); });
+  $('#learn-entries').addEventListener('click', async (event) => {
+    const button = event.target.closest('.entry-delete');
+    if (!button) return;
+    try {
+      await deleteEntry(button.dataset.id);
+    } catch (err) {
+      const status = $('#learn-status');
+      status.className = 'modal-hint bad';
+      status.textContent = err.message;
+    }
+  });
   $('#btn-settings').addEventListener('click', openSettings);
   $('#btn-close-settings').addEventListener('click', closeSettings);
   $('#btn-cfg-save').addEventListener('click', saveSettings);
@@ -699,6 +894,7 @@
     if (event.key === 'Escape') {
       closeAbout();
       closeSettings();
+      closeLearn();
       if (state.busy && state.controller) state.controller.abort();
     }
   });

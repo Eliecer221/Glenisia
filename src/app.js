@@ -12,6 +12,7 @@ const {
   LLMError,
 } = require('./llm');
 const { Memory } = require('./memory');
+const { Knowledge } = require('./knowledge');
 const { MODES, normalizeMode } = require('./prompts');
 const { validateChat, validateSession, ValidationError } = require('./validate');
 
@@ -21,7 +22,7 @@ const VERSION = require('../package.json').version;
 // visitante: evita el límite compartido y los bloqueos por IP de datacenter.
 const PUBLIC_PROVIDER_ORIGINS = ['https://text.pollinations.ai'];
 
-function createApp({ memory = new Memory() } = {}) {
+function createApp({ memory = new Memory(), knowledge = new Knowledge() } = {}) {
   const app = express();
   const startedAt = Date.now();
   const stats = { requests: 0, messages: 0, errors: 0, lastError: null, lastLatencyMs: null };
@@ -208,6 +209,49 @@ function createApp({ memory = new Memory() } = {}) {
         code: err.code || 'INTERNAL',
       });
       res.end();
+    }
+  });
+
+  app.get('/api/knowledge', async (req, res, next) => {
+    try {
+      res.json(await knowledge.summary());
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/knowledge/entries', async (req, res, next) => {
+    try {
+      const entries = await knowledge.list({ collection: req.query.collection, limit: req.query.limit });
+      res.json({ entries });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/knowledge', chatLimiter, async (req, res, next) => {
+    try {
+      const { topic, content, model, collection } = req.body || {};
+      if (typeof topic !== 'string' || topic.trim().length < 3) {
+        return res.status(400).json({ error: 'El tema debe tener al menos 3 caracteres.' });
+      }
+      if (typeof content !== 'string' || content.trim().length < 20) {
+        return res.status(400).json({ error: 'El contenido es demasiado corto para guardarlo.' });
+      }
+      const entry = await knowledge.add({ topic, content, model, collection });
+      res.status(201).json(entry);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete('/api/knowledge/:id', async (req, res, next) => {
+    try {
+      const removed = await knowledge.remove(req.params.id);
+      if (!removed) return res.status(404).json({ error: 'Entrada no encontrada.' });
+      res.json({ removed: true });
+    } catch (err) {
+      next(err);
     }
   });
 

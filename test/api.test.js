@@ -1,13 +1,23 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const os = require('node:os');
+const fs = require('node:fs');
+const path = require('node:path');
 const { createApp } = require('../src/app');
 const { Memory } = require('../src/memory');
+const { Knowledge } = require('../src/knowledge');
 
 let server;
 let base;
+let knowledgeFile;
 
 before(async () => {
-  const app = createApp({ memory: new Memory({ ttlMs: 60000 }) });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'glenis-test-'));
+  knowledgeFile = path.join(dir, 'knowledge.json');
+  const app = createApp({
+    memory: new Memory({ ttlMs: 60000 }),
+    knowledge: new Knowledge({ file: knowledgeFile }),
+  });
   await new Promise((resolve) => {
     server = app.listen(0, '127.0.0.1', resolve);
   });
@@ -155,4 +165,59 @@ test('/api/config entrega el prompt del modo y no filtra la clave', async () => 
   assert.ok(cfg.systemPrompt.length > 100);
   assert.equal(cfg.provider.apiKey, undefined);
   assert.equal(typeof cfg.direct, 'boolean');
+});
+
+
+test('auto-desarrollo guarda, lista y borra registros propios', async () => {
+  const created = await fetch(`${base}/api/knowledge`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      topic: 'Memoria episódica',
+      content: 'Resumen de prueba con suficiente longitud para ser aceptado por la validación.',
+      model: 'test-model',
+    }),
+  });
+  assert.equal(created.status, 201);
+  const entry = await created.json();
+  assert.ok(entry.id);
+  assert.equal(entry.collection, 'investigaciones_ia');
+
+  const summary = await fetch(`${base}/api/knowledge`).then((r) => r.json());
+  assert.equal(summary.total, 1);
+  const inv = summary.collections.find((c) => c.name === 'investigaciones_ia');
+  assert.equal(inv.count, 1);
+
+  const list = await fetch(`${base}/api/knowledge/entries?limit=5`).then((r) => r.json());
+  assert.equal(list.entries.length, 1);
+  assert.equal(list.entries[0].model, 'test-model');
+
+  const removed = await fetch(`${base}/api/knowledge/${entry.id}`, { method: 'DELETE' });
+  assert.equal(removed.status, 200);
+  const again = await fetch(`${base}/api/knowledge/${entry.id}`, { method: 'DELETE' });
+  assert.equal(again.status, 404);
+});
+
+test('la base rechaza registros incompletos', async () => {
+  const shortContent = await fetch(`${base}/api/knowledge`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ topic: 'Tema válido', content: 'corto' }),
+  });
+  assert.equal(shortContent.status, 400);
+
+  const shortTopic = await fetch(`${base}/api/knowledge`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ topic: 'ab', content: 'x'.repeat(40) }),
+  });
+  assert.equal(shortTopic.status, 400);
+});
+
+test('la base persiste en disco entre instancias', async () => {
+  const kb = new Knowledge({ file: knowledgeFile });
+  await kb.add({ topic: 'Persistencia', content: 'Contenido de prueba que debe sobrevivir al reinicio.', model: 'x' });
+  const reloaded = new Knowledge({ file: knowledgeFile });
+  const entries = await reloaded.list({ limit: 5 });
+  assert.ok(entries.some((e) => e.topic === 'Persistencia'));
 });
