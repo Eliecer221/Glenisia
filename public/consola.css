@@ -181,6 +181,21 @@
   background: #000;
 }
 
+.mic-meter {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--s-high);
+  overflow: hidden;
+}
+
+.mic-meter span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, var(--primary), var(--secondary));
+  transition: width 80ms linear;
+}
+
 .voice-bar {
   display: flex;
   align-items: center;
@@ -235,7 +250,22 @@
   .mobile-voice-controls { display: flex; }
   .console-header-inner { padding: 10px 12px; gap: 8px; }
   .console-main { padding: 12px; }
-  .voice-bar { flex-wrap: wrap; }
+  .mic-meter {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--s-high);
+  overflow: hidden;
+}
+
+.mic-meter span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, var(--primary), var(--secondary));
+  transition: width 80ms linear;
+}
+
+.voice-bar { flex-wrap: wrap; }
 }
 
 .camera-row {

@@ -20,6 +20,7 @@ const { listProviders } = require('./providers');
 const { repoStatus } = require('./repo');
 const { MODES, normalizeMode } = require('./prompts');
 const { validateChat, validateSession, ValidationError } = require('./validate');
+const { transcribe, parseAudio, resolveSTTConnection, STTError } = require('./stt');
 
 const VERSION = require('../package.json').version;
 
@@ -71,6 +72,11 @@ function createApp({ memory = new Memory(), knowledge = new Knowledge(), orbit =
     }),
   );
 
+  // El chat con imagen y el dictado envían cuerpos grandes: se parsean antes que el
+  // límite general, que sigue siendo pequeño para el resto de rutas.
+  const bigJson = express.json({ limit: '9mb' });
+  app.use('/api/chat', bigJson);
+  app.use('/api/transcribe', bigJson);
   app.use(express.json({ limit: '32kb' }));
 
   const shellPath = path.join(__dirname, '..', 'public', 'index.html');
@@ -175,6 +181,17 @@ function createApp({ memory = new Memory(), knowledge = new Knowledge(), orbit =
       const conn = resolveConnection(req.headers);
       const result = await checkProvider(conn);
       res.json({ ok: true, provider: conn.label, model: conn.model, sample: result.sample });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/transcribe', chatLimiter, async (req, res, next) => {
+    try {
+      const audio = parseAudio(req.body && req.body.audio);
+      const conn = resolveSTTConnection(req.headers);
+      const text = await transcribe(audio, { lang: (req.body && req.body.lang) || 'es', conn });
+      res.json({ ok: true, text, model: conn.model, provider: conn.base });
     } catch (err) {
       next(err);
     }
@@ -415,6 +432,9 @@ function createApp({ memory = new Memory(), knowledge = new Knowledge(), orbit =
     }
     if (err instanceof ValidationError) {
       return res.status(400).json({ error: err.message });
+    }
+    if (err instanceof STTError) {
+      return res.status(status).json({ error: err.message, code: err.code });
     }
     return res.status(status).json({
       error: err instanceof LLMError ? err.message : 'Error interno del servidor.',

@@ -351,6 +351,36 @@ test('la consola interactiva se sirve con assets versionados', async () => {
   assert.ok(html.includes('id="emotion-chips"'));
 });
 
+test('el dictado sin clave explica qué falta en vez de fallar en silencio', async () => {
+  const res = await fetch(`${base}/api/transcribe`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ audio: 'data:audio/webm;base64,AAAA' }),
+  });
+  assert.equal(res.status, 400);
+  const body = await res.json();
+  assert.equal(body.code, 'NO_KEY');
+  assert.match(body.error, /Whisper/);
+});
+
+test('el dictado rechaza lo que no es audio en base64', async () => {
+  for (const audio of ['https://evil.example.com/a.mp3', 'data:image/png;base64,AAAA']) {
+    const res = await fetch(`${base}/api/transcribe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ audio }),
+    });
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).code, 'BAD_AUDIO');
+  }
+});
+
+test('el chat carga el módulo de voz compartido', async () => {
+  const res = await fetch(`${base}/`);
+  const html = await res.text();
+  assert.match(html, /voz\.js\?v=[a-f0-9]{10}/);
+});
+
 test('la consola incluye la voz de referencia y los controles móviles', async () => {
   const res = await fetch(`${base}/consola`);
   const html = await res.text();
