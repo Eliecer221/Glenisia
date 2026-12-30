@@ -564,6 +564,22 @@ test('la voz natural de Gemini exige clave y arma un WAV válido', async () => {
   assert.match(page, /Voz natural/);
 });
 
+test('la consola responde en voz alta al usar el micrófono y vuelve a escuchar', async () => {
+  const code = await (await fetch(`${base}/consola.js`)).text();
+  assert.match(code, /function enableVoiceForReply/);
+  assert.match(code, /enableVoiceForReply\(\);/);
+  assert.match(code, /state\.handsFree = store\('glenis\.handsfree'\) !== '0'/);
+  assert.match(code, /vía servidor/);
+});
+
+test('los modelos de Gemini del enrutador no están retirados', async () => {
+  const res = await (await fetch(`${base}/api/providers`)).json();
+  const gemini = res.providers.find((item) => item.id === 'gemini');
+  assert.ok(gemini, 'falta el motor de Gemini');
+  assert.ok(gemini.models.includes('gemini-3.5-flash-lite'));
+  assert.ok(!gemini.models.some((model) => /gemini-1\.5|gemini-2\.0/.test(model)));
+});
+
 test('la pestaña de auto-desarrollo está enlazada y servida', async () => {
   const page = await fetch(`${base}/desarrollo`);
   assert.equal(page.status, 200);
