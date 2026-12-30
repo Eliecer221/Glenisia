@@ -235,14 +235,78 @@
 
   /* ---------- Voz ---------- */
 
-  function speak(text) {
-    if (!state.tts || !('speechSynthesis' in window)) return;
-    const clean = String(text).replace(/```[\s\S]*?```/g, ' bloque de código ').replace(/[*_#>`]/g, '');
+  let voiceAudio = null;
+
+  function stopVoiceAudio() {
+    if (!voiceAudio) return;
+    try {
+      voiceAudio.pause();
+    } catch {
+      /* ya terminó */
+    }
+    voiceAudio = null;
+  }
+
+  function speakWithSystem(clean) {
+    if (!('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(clean.slice(0, 4000));
     utterance.lang = 'es-ES';
     utterance.rate = 1.02;
     window.speechSynthesis.speak(utterance);
+  }
+
+  // La tarjeta de voz de la consola manda aquí también: misma voz clonada o la
+  // voz natural de Gemini, y la del sistema como último recurso.
+  async function speak(text) {
+    if (!state.tts) return;
+    const clean = String(text).replace(/```[\s\S]*?```/g, ' bloque de código ').replace(/[*_#>`]/g, '');
+    if (!clean.trim()) return;
+
+    const cloneOn = localStorage.getItem('glenis.usarclone') === '1';
+    const cloneId = localStorage.getItem('glenis.voiceid') || '';
+    const cloneKey = (localStorage.getItem('glenis.key.elevenlabs') || '').trim();
+    const geminiOn = localStorage.getItem('glenis.usegemini') === '1';
+    const geminiKey = (localStorage.getItem('glenis.key.gemini') || '').trim();
+    const natural = geminiOn && geminiKey
+      ? { engine: 'gemini', voice: localStorage.getItem('glenis.voice.gemini') || 'Kore', key: geminiKey }
+      : null;
+    const cloned = cloneOn && cloneId && cloneKey
+      ? { engine: 'elevenlabs', voiceId: cloneId, modelId: 'eleven_multilingual_v2', key: cloneKey }
+      : null;
+    const chosen = cloned || natural;
+    if (!chosen) {
+      speakWithSystem(clean);
+      return;
+    }
+
+    stopVoiceAudio();
+    window.speechSynthesis.cancel();
+    try {
+      const body = chosen.engine === 'gemini'
+        ? { engine: 'gemini', voice: chosen.voice, text: clean }
+        : { engine: 'elevenlabs', text: clean, voiceId: chosen.voiceId, modelId: chosen.modelId };
+      const res = await fetch('/api/voice/tts', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-voice-key': chosen.key },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        speakWithSystem(clean);
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      voiceAudio = audio;
+      audio.onended = () => {
+        URL.revokeObjectURL(url);
+        voiceAudio = null;
+      };
+      await audio.play();
+    } catch {
+      speakWithSystem(clean);
+    }
   }
 
   let recognition = null;
@@ -318,11 +382,19 @@
     recognition.onerror = () => micBtn.classList.remove('recording');
     recognition.onresult = (event) => {
       let transcript = '';
+      let isFinal = false;
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
         transcript += event.results[i][0].transcript;
+        if (event.results[i].isFinal) isFinal = true;
       }
       inputEl.value = transcript.trim();
       autoGrow();
+      if (isFinal && transcript.trim()) {
+        const text = transcript.trim();
+        inputEl.value = '';
+        autoGrow();
+        sendMessage(text);
+      }
     };
   }
 
@@ -1416,7 +1488,18 @@ No inventes archivos, funciones ni APIs que no existan en el proyecto descrito. 
     }
   });
 
+  function enableVoiceForReply() {
+    if (state.tts) return;
+    state.tts = true;
+    localStorage.setItem(STORE.tts, '1');
+    ttsBtn.setAttribute('aria-pressed', 'true');
+    if (ttsBtn.firstChild && ttsBtn.firstChild.nodeType === 3) {
+      ttsBtn.firstChild.textContent = 'Voz activa';
+    }
+  }
+
   micBtn.addEventListener('click', () => {
+    enableVoiceForReply();
     const voz = window.GlenisVoz;
     if (voz && voz.isRecording()) {
       voz.stopRecording();

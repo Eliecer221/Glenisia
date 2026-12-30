@@ -580,6 +580,14 @@ test('los modelos de Gemini del enrutador no están retirados', async () => {
   assert.ok(!gemini.models.some((model) => /gemini-1\.5|gemini-2\.0/.test(model)));
 });
 
+test('el chat dicta y envía solo, y puede usar la voz natural elegida', async () => {
+  const code = await (await fetch(`${base}/app.js`)).text();
+  assert.match(code, /function enableVoiceForReply/);
+  assert.match(code, /sendMessage\(text\);/);
+  assert.match(code, /function speakWithSystem/);
+  assert.match(code, /glenis\.usegemini/);
+});
+
 test('la pestaña de auto-desarrollo está enlazada y servida', async () => {
   const page = await fetch(`${base}/desarrollo`);
   assert.equal(page.status, 200);
