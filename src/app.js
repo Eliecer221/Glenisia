@@ -43,7 +43,9 @@ function createApp({ memory = new Memory(), knowledge = new Knowledge(), orbit =
           'style-src': ["'self'", 'https://fonts.googleapis.com'],
           'font-src': ["'self'", 'https://fonts.gstatic.com'],
           'img-src': ["'self'", 'data:'],
-          'connect-src': ["'self'", ...PUBLIC_PROVIDER_ORIGINS],
+          // api.github.com se consulta desde el navegador si el servidor está
+          // limitado por GitHub (los IP de datacenter comparten cuota anónima).
+          'connect-src': ["'self'", ...PUBLIC_PROVIDER_ORIGINS, 'https://api.github.com'],
           'media-src': ["'self'", 'blob:'],
           'frame-ancestors': ["'none'"],
         },

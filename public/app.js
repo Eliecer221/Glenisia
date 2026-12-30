@@ -654,6 +654,68 @@ No inventes cifras, fechas, nombres ni fuentes. Si algo no lo sabes, escribe "no
     body.appendChild(pulls);
   }
 
+  // Consulta directa desde el navegador: usa la IP del visitante, que no
+  // comparte la cuota anónima de GitHub con el resto de usuarios.
+  async function fetchRepoFromBrowser(name) {
+    const ghBase = 'https://api.github.com';
+    const headers = { Accept: 'application/vnd.github+json' };
+    const repoRes = await fetch(ghBase + '/repos/' + name, { headers });
+    if (repoRes.status === 404) {
+      return { found: false, reason: 'not_found', message: 'El repositorio no existe o es privado.' };
+    }
+    if (repoRes.status === 403 || repoRes.status === 429) {
+      return {
+        found: false,
+        reason: 'rate_limited',
+        message: 'GitHub limitó las consultas desde tu red. Espera unos minutos.',
+      };
+    }
+    if (!repoRes.ok) throw new Error('GitHub respondió ' + repoRes.status + ' desde tu navegador.');
+
+    const repo = await repoRes.json();
+    const [commitsRes, pullsRes] = await Promise.all([
+      fetch(ghBase + '/repos/' + name + '/commits?per_page=5', { headers }),
+      fetch(ghBase + '/repos/' + name + '/pulls?state=open&per_page=5', { headers }),
+    ]);
+
+    const commits = commitsRes.ok
+      ? (await commitsRes.json()).map((c) => ({
+          sha: String(c.sha || '').slice(0, 7),
+          message: String((c.commit && c.commit.message) || '').split('\n')[0].slice(0, 120),
+          author: (c.commit && c.commit.author && c.commit.author.name) || '',
+          date: (c.commit && c.commit.author && c.commit.author.date) || null,
+          url: c.html_url,
+        }))
+      : [];
+
+    const pulls = pullsRes.ok
+      ? (await pullsRes.json()).map((p) => ({
+          number: p.number,
+          title: String(p.title || '').slice(0, 120),
+          user: (p.user && p.user.login) || '',
+          draft: Boolean(p.draft),
+          updatedAt: p.updated_at,
+          url: p.html_url,
+        }))
+      : [];
+
+    return {
+      found: true,
+      direct: true,
+      repo: {
+        fullName: repo.full_name,
+        private: Boolean(repo.private),
+        defaultBranch: repo.default_branch,
+        pushedAt: repo.pushed_at,
+        stars: repo.stargazers_count,
+        url: repo.html_url,
+        openIssues: repo.open_issues_count,
+      },
+      commits,
+      pulls,
+    };
+  }
+
   async function loadRepo(event) {
     if (event) event.preventDefault();
     const name = $('#agent-repo').value.trim();
@@ -664,9 +726,27 @@ No inventes cifras, fechas, nombres ni fuentes. Si algo no lo sabes, escribe "no
     agentStatus('Leyendo el repositorio en GitHub…');
     try {
       const res = await fetch('/api/repo?name=' + encodeURIComponent(name), { headers: { Accept: 'application/json' } });
-      const data = await res.json().catch(() => ({}));
+      let data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'GitHub respondió ' + res.status + '.');
+
+      if (!data.found && data.reason === 'rate_limited') {
+        agentStatus('Cuota del servidor agotada; consultando GitHub desde tu navegador…');
+        const direct = await fetchRepoFromBrowser(name);
+        if (!direct.found) {
+          renderRepo(direct);
+          return;
+        }
+        data = direct;
+      }
+
       renderRepo(data);
+      if (data.direct) {
+        agentStatus(
+          data.repo.fullName + ' · rama ' + data.repo.defaultBranch +
+          ' · leído desde tu navegador (IP propia)',
+          'ok',
+        );
+      }
     } catch (err) {
       agentStatus(err.message, 'bad');
     }
