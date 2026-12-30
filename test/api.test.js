@@ -221,3 +221,10 @@ test('la base persiste en disco entre instancias', async () => {
   const entries = await reloaded.list({ limit: 5 });
   assert.ok(entries.some((e) => e.topic === 'Persistencia'));
 });
+
+test('el HTML y el JS se revalidan para no servir una versión vieja', async () => {
+  const page = await fetch(`${base}/`);
+  assert.equal(page.headers.get('cache-control'), 'no-cache');
+  const script = await fetch(`${base}/app.js`);
+  assert.equal(script.headers.get('cache-control'), 'no-cache');
+});
