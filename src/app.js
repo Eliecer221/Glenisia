@@ -195,14 +195,20 @@ function createApp({ memory = new Memory(), knowledge = new Knowledge(), orbit =
       return next(err);
     }
 
-    const { sessionId, message, stream } = payload;
+    const { sessionId, message, stream, image } = payload;
     const mode = normalizeMode(payload.mode);
     const config = MODES[mode];
     const history = memory.history(sessionId);
+    const userContent = image
+      ? [
+          { type: 'text', text: message },
+          { type: 'image_url', image_url: { url: image } },
+        ]
+      : message;
     const messages = [
       { role: 'system', content: config.system },
       ...history,
-      { role: 'user', content: message },
+      { role: 'user', content: userContent },
     ];
 
     stats.requests += 1;

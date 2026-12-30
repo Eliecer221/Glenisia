@@ -22,7 +22,23 @@ function validateChat(body) {
   }
   const mode = typeof body.mode === 'string' ? body.mode.toLowerCase() : 'asistente';
   const stream = body.stream !== false;
-  return { sessionId, message, mode, stream };
+  const image = validateImage(body.image);
+  return { sessionId, message, mode, stream, image };
+}
+
+// Imagen opcional (captura de cámara): solo data URL JPEG/PNG y tamaño acotado.
+const IMAGE_PATTERN = /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/;
+const MAX_IMAGE_CHARS = 2_500_000;
+
+function validateImage(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw !== 'string' || !IMAGE_PATTERN.test(raw)) {
+    throw new ValidationError('La imagen debe ser una data URL JPEG o PNG en base64.');
+  }
+  if (raw.length > MAX_IMAGE_CHARS) {
+    throw new ValidationError('La imagen supera el límite de 2,5 MB.');
+  }
+  return raw;
 }
 
 function validateSession(body) {
@@ -31,4 +47,4 @@ function validateSession(body) {
   return { sessionId };
 }
 
-module.exports = { validateChat, validateSession, ValidationError, MAX_MESSAGE_CHARS };
+module.exports = { validateChat, validateSession, validateImage, ValidationError, MAX_MESSAGE_CHARS };

@@ -5,7 +5,8 @@ const PROVIDERS = [
     id: 'groq',
     label: 'Groq Cloud',
     baseUrl: 'https://api.groq.com/openai/v1/chat/completions',
-    models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'],
+    models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'meta-llama/llama-4-scout-17b-16e-instruct'],
+    vision: ['meta-llama/llama-4-scout-17b-16e-instruct'],
     keyHint: 'gsk_...',
     free: 'Plan gratuito con límite por minuto',
   },
@@ -13,7 +14,8 @@ const PROVIDERS = [
     id: 'openrouter',
     label: 'OpenRouter',
     baseUrl: 'https://openrouter.ai/api/v1/chat/completions',
-    models: ['meta-llama/llama-3.3-70b-instruct:free', 'deepseek/deepseek-chat-v3-0324:free'],
+    models: ['meta-llama/llama-3.3-70b-instruct:free', 'qwen/qwen2.5-vl-72b-instruct:free'],
+    vision: ['qwen/qwen2.5-vl-72b-instruct:free'],
     keyHint: 'sk-or-v1-...',
     free: 'Modelos con sufijo :free',
   },
@@ -22,6 +24,7 @@ const PROVIDERS = [
     label: 'Google Gemini',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
     models: ['gemini-2.0-flash', 'gemini-1.5-flash'],
+    vision: ['gemini-2.0-flash', 'gemini-1.5-flash'],
     keyHint: 'AIza...',
     free: 'Nivel gratuito de Gemini',
   },
@@ -68,13 +71,14 @@ const PROVIDERS = [
 ];
 
 function listProviders() {
-  return PROVIDERS.map(({ id, label, baseUrl, models, keyHint, free }) => ({
+  return PROVIDERS.map(({ id, label, baseUrl, models, keyHint, free, vision }) => ({
     id,
     label,
     baseUrl,
     models,
     keyHint,
     free,
+    vision: vision || [],
   }));
 }
 

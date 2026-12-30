@@ -68,6 +68,9 @@
             <path data-brow="right" d="M175 104 Q188 100 201 106" class="face-brow" />
           </svg>
 
+          <video id="camera" class="camera-feed" playsinline muted hidden></video>
+          <canvas id="snapshot" hidden></canvas>
+
           <div class="stage-overlay">
             <div class="stage-copy">
               <div class="stage-title-row">
@@ -91,6 +94,14 @@
           <div id="emotion-chips" class="chips" role="group" aria-label="Selector de expresión de Glenis"></div>
           <p class="hint small">
             La expresión es una ilustración que cambia en pantalla; el tono sí viaja al modelo en cada mensaje.
+          </p>
+
+          <div class="camera-row">
+            <button id="cam-toggle" class="btn ghost" type="button">Encender cámara</button>
+            <button id="cam-shot" class="btn ghost" type="button" disabled>Analizar imagen</button>
+          </div>
+          <p id="cam-status" class="hint small" role="status">
+            Cámara apagada. El vídeo se queda en tu navegador; solo sale si pulsas Analizar imagen.
           </p>
         </div>
       </article>
@@ -156,10 +167,21 @@
 
         <form id="live-form" class="live-form">
           <input id="live-prompt" type="text" value="Saluda como Glenis IA y di qué motor está activo." aria-label="Mensaje de prueba" />
+          <button id="mic-btn" class="btn mic" type="button" aria-pressed="false" title="Hablar por micrófono">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>
+            <span id="mic-label">Hablar</span>
+          </button>
           <button class="btn primary" type="submit">Enviar</button>
         </form>
 
         <p class="hint" id="tone-line">Tono activo: Serena · intensidad 60%</p>
+        <label class="switch">
+          <input id="hands-free" type="checkbox" />
+          <span>Manos libres: escucha otra vez cuando termina de hablar</span>
+        </label>
+        <p id="speech-status" class="hint small" role="status">
+          El micrófono y la voz usan las APIs del navegador; nada se graba en el servidor.
+        </p>
         <pre id="live-output" class="output">Escribe y pulsa Enviar: la llamada es real y verás la latencia medida aquí mismo.</pre>
         <div class="form-actions">
           <button class="btn ghost" type="button" id="speak-answer">Leer en voz alta</button>
@@ -187,6 +209,7 @@
     <a href="/">Ir al chat completo</a>
   </footer>
 
+  <script src="/voz.js?v=__ASSET_VERSION__"></script>
   <script src="/consola.js?v=__ASSET_VERSION__"></script>
 </body>
 </html>
