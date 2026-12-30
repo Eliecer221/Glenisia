@@ -351,6 +351,15 @@ test('la consola interactiva se sirve con assets versionados', async () => {
   assert.ok(html.includes('id="emotion-chips"'));
 });
 
+test('la consola incluye la voz de referencia y los controles móviles', async () => {
+  const res = await fetch(`${base}/consola`);
+  const html = await res.text();
+  assert.match(html, /voz\.js\?v=[a-f0-9]{10}/);
+  for (const id of ['voice-sample-btn', 'voice-sample-status', 'voice-file', 'voice-clear', 'm-mic', 'm-cam', 'm-spk']) {
+    assert.ok(html.includes(`id="${id}"`), `falta el control ${id}`);
+  }
+});
+
 
 test('el chat acepta una imagen JPEG y rechaza URLs o tipos raros', () => {
   const jpeg = 'data:image/jpeg;base64,' + 'A'.repeat(120);

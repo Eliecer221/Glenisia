@@ -35,6 +35,8 @@ npm test           # node --test (20 pruebas)
 - Los estáticos HTML/JS/CSS se sirven con `Cache-Control: no-cache`, pero eso no basta para navegadores con la copia vieja: el shell se genera en `/` y `/index.html` sustituyendo `__ASSET_VERSION__` por un hash de `app.js` y `styles.css`. Si tocas el HTML, mantén esos marcadores.
 - La cuota anónima de GitHub y del proveedor público es por IP, y los datacenter de Render la comparten: cuando el servidor recibe `rate_limited`, el panel del agente consulta `api.github.com` desde el navegador con la IP del visitante (CSP `connect-src` incluye ese host solo para lecturas).
 - Micrófono y voz son APIs del navegador: no hay servicio propio ni grabación. `SpeechRecognition` no existe en Firefox y el dictado de Chrome exige internet.
+- La muestra de voz vive en `localStorage` (`glenis.voicesample`, data URL + nombre + tamaño, máximo 2,5 MB): es audio local, nunca se sube. Sin archivo, se lee con `speechSynthesis`.
+- Los botones móviles (`#m-mic`, `#m-cam`, `#m-spk`) son la misma lógica que los de escritorio; si añades un control nuevo, sincroniza su `aria-pressed` en ambos.
 - La cámara usa `getUserMedia` y necesita HTTPS. El fotograma solo sale si el usuario pulsa «Analizar imagen», y solo hacia el motor elegido.
 - El modelo público `openai` **no** acepta imágenes (400 «This model does not support image input»): la visión exige clave propia con modelo multimodal, por eso `src/providers.js` marca `vision`.
 - La consola y el chat comparten `glenis.provider` en `localStorage`: cambiar el motor en una página cambia la otra. La consola guarda además `glenis.emotion`.
