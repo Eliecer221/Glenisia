@@ -196,6 +196,11 @@
   transition: width 80ms linear;
 }
 
+#voice-note { margin: 0; transition: color 120ms ease-out; }
+#voice-note.ok { color: var(--secondary); }
+#voice-note.error { color: var(--error); }
+.voice-bar.drop { border-color: var(--primary); background: var(--primary-soft, var(--s-high)); }
+
 /* Tarjeta de voz del diseño: play + etiqueta + acción, debajo de los chips */
 .voice-bar {
   display: flex;

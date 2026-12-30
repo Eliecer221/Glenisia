@@ -116,8 +116,9 @@
               <span id="voice-sample-status" class="mono">voz del sistema · sintetizada</span>
             </div>
             <div class="voice-actions">
-              <label class="btn ghost tiny" for="voice-file">Asignar archivo</label>
-              <input id="voice-file" type="file" accept="audio/*" hidden />
+              <button id="voice-pick" class="btn ghost tiny" type="button">Asignar archivo</button>
+              <input id="voice-file" type="file"
+                accept="audio/*,.mp3,.wav,.ogg,.oga,.m4a,.aac,.webm,.flac,.opus,.amr,.mp4,.3gp" hidden />
               <button id="voice-clear" class="btn ghost tiny" type="button" hidden>Quitar</button>
             </div>
           </div>

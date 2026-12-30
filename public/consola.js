@@ -393,7 +393,7 @@
       };
       audio.play().catch(() => {
         release();
-        speechStatus('El navegador bloqueó la reproducción: pulsa otra vez.', 'error');
+        voiceMessage('Muestra lista. Pulsa ▶ para oírla (el navegador no permite sonar sin tu toque).', 'ok');
       });
       return;
     }
@@ -405,32 +405,99 @@
     voz.speak(SAMPLE_TEXT, { onEnd: () => button.setAttribute('aria-pressed', 'false') });
   }
 
+  function voiceMessage(text, kind) {
+    const note = $('#voice-note');
+    if (!note) return;
+    note.textContent = text;
+    note.classList.toggle('error', kind === 'error');
+    note.classList.toggle('ok', kind !== 'error');
+  }
+
   function assignSample(file) {
     if (!file) return;
-    if (!file.type.startsWith('audio/')) {
-      speechStatus('Ese archivo no es audio (' + (file.type || 'tipo desconocido') + ').', 'error');
+    if (!voz.isAudioFile(file.name, file.type)) {
+      voiceMessage(
+        `«${file.name}» no parece audio (${file.type || 'sin tipo'}). Usa mp3, wav, ogg, m4a, opus, webm o flac.`,
+        'error',
+      );
+      return;
+    }
+    if (!file.size) {
+      voiceMessage('Ese archivo está vacío (0 bytes). Elige otro.', 'error');
       return;
     }
     if (file.size > SAMPLE_MAX_BYTES) {
-      speechStatus(`El audio pesa ${formatSize(file.size)} y el máximo es 2.5 MB.`, 'error');
+      voiceMessage(
+        `El audio pesa ${formatSize(file.size)} y el máximo es 2.5 MB. Recórtalo o expórtalo en mono a 64 kbps.`,
+        'error',
+      );
       return;
     }
+
+    $('#voice-sample-status').textContent = `leyendo ${file.name}…`;
     const reader = new FileReader();
     reader.onload = () => {
-      const record = { name: file.name, size: file.size, type: file.type, data: String(reader.result) };
+      const record = { name: file.name, size: file.size, type: file.type || '', data: String(reader.result) };
       try {
         localStorage.setItem(SAMPLE_STORE, JSON.stringify(record));
       } catch {
-        speechStatus('No cabe en el almacenamiento del navegador. Prueba un audio más corto.', 'error');
+        state.voiceSample = record;
+        renderSample();
+        voiceMessage('El audio suena ahora, pero no cabe en el almacenamiento del navegador: se perderá al recargar.', 'error');
+        playSample();
         return;
       }
       state.voiceSample = record;
       renderSample();
-      speechStatus(`Muestra asignada: ${file.name}. Pulsa el botón de reproducir para oírla.`);
+      voiceMessage(`Muestra asignada: ${file.name} (${formatSize(file.size)}). Suena ahora y queda guardada.`);
       playSample();
     };
-    reader.onerror = () => speechStatus('No se pudo leer el archivo.', 'error');
+    reader.onerror = () => {
+      renderSample();
+      voiceMessage('No se pudo leer el archivo. Prueba a copiarlo al teléfono y elegirlo desde Archivos.', 'error');
+    };
     reader.readAsDataURL(file);
+  }
+
+  // Diagnóstico sin devtools: /consola.html?voicecheck=1 asigna un WAV real y
+  // deja el resultado en la nota de la tarjeta.
+  function makeTestWav(seconds) {
+    const rate = 8000;
+    const total = Math.floor(rate * seconds);
+    const buffer = new ArrayBuffer(44 + total * 2);
+    const view = new DataView(buffer);
+    const write = (offset, text) => {
+      for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i));
+    };
+    write(0, 'RIFF');
+    view.setUint32(4, 36 + total * 2, true);
+    write(8, 'WAVEfmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true);
+    view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    write(36, 'data');
+    view.setUint32(40, total * 2, true);
+    for (let i = 0; i < total; i += 1) {
+      view.setInt16(44 + i * 2, Math.sin((2 * Math.PI * 440 * i) / rate) * 0.3 * 32767, true);
+    }
+    return new Blob([buffer], { type: 'audio/wav' });
+  }
+
+  function runVoiceCheck() {
+    assignSample(new File([makeTestWav(0.4)], 'prueba_glenis.wav', { type: 'audio/wav' }));
+    setTimeout(() => {
+      const status = $('#voice-sample-status').textContent.trim();
+      const note = $('#voice-note').textContent.trim();
+      const stored = Boolean(localStorage.getItem(SAMPLE_STORE));
+      const playing = Boolean(state.sampleAudio);
+      voiceMessage('Prueba: ' + status + ' | guardado=' + (stored ? 'sí' : 'no')
+        + ' | reproduciendo=' + (playing ? 'sí' : 'no'), 'ok');
+      console.log('[voicecheck]', status, note, stored, playing);
+    }, 1500);
   }
 
   function clearSample() {
@@ -870,11 +937,28 @@
     });
     $('#voice-sample-btn').addEventListener('click', playSample);
     $('#voice-clear').addEventListener('click', clearSample);
+    $('#voice-pick').addEventListener('click', () => $('#voice-file').click());
     $('#voice-file').addEventListener('change', (event) => {
       const file = event.target.files && event.target.files[0];
       assignSample(file);
       event.target.value = '';
     });
+
+    const bar = document.querySelector('.voice-bar');
+    if (bar) {
+      ['dragenter', 'dragover'].forEach((type) => bar.addEventListener(type, (event) => {
+        event.preventDefault();
+        bar.classList.add('drop');
+      }));
+      ['dragleave', 'drop'].forEach((type) => bar.addEventListener(type, (event) => {
+        event.preventDefault();
+        bar.classList.remove('drop');
+      }));
+      bar.addEventListener('drop', (event) => {
+        const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+        assignSample(file);
+      });
+    }
     $('#cam-toggle').addEventListener('click', toggleCamera);
     $('#cam-shot').addEventListener('click', analyzeFrame);
     $('#hands-free').addEventListener('change', (event) => {
@@ -912,6 +996,7 @@
     $('#hands-free').checked = state.handsFree;
     loadSample();
     renderSample();
+    if (/[?&]voicecheck=1/.test(location.search)) runVoiceCheck();
     $('#m-spk').setAttribute('aria-pressed', String(state.tts));
     if (state.provider.baseUrl) {
       $('#endpoint').value = state.provider.baseUrl;

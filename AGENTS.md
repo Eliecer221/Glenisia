@@ -37,6 +37,8 @@ npm test           # node --test (20 pruebas)
 - Micrófono y voz son APIs del navegador: no hay servicio propio ni grabación. `SpeechRecognition` no existe en Firefox y el dictado de Chrome exige internet.
 - El dictado tiene dos caminos: `SpeechRecognition` (sin clave, solo Chrome/Edge, depende de Google) y grabación + `/api/transcribe` con Whisper del proveedor (necesita clave). Si el primero falla, `consola.js` cae al segundo automáticamente y lo dice en pantalla.
 - `/api/chat` y `/api/transcribe` usan un parser JSON de 9 MB; el resto de rutas mantienen 32 kB. Si añades una ruta que recibe multimedia, móntale su propio parser antes del global.
+- La muestra de voz se sube con `#voice-pick` (botón real que hace `.click()` sobre `#voice-file`), no con un `<label for>`: ese patrón no abre el selector en varios navegadores móviles. El `accept` lista extensiones porque Android entrega archivos sin MIME.
+- `media-src` de la CSP debe incluir `data:`; sin eso Chrome asigna la muestra pero no la reproduce.
 - La muestra de voz vive en `localStorage` (`glenis.voicesample`, data URL + nombre + tamaño, máximo 2,5 MB): es audio local, nunca se sube. Sin archivo, se lee con `speechSynthesis`.
 - Los botones móviles (`#m-mic`, `#m-cam`, `#m-spk`) son la misma lógica que los de escritorio; si añades un control nuevo, sincroniza su `aria-pressed` en ambos.
 - La cámara usa `getUserMedia` y necesita HTTPS. El fotograma solo sale si el usuario pulsa «Analizar imagen», y solo hacia el motor elegido.

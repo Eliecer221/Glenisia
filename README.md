@@ -17,7 +17,7 @@ Página aparte, con el mismo sistema de diseño, para probar el motor sin escrib
 | Micrófono | `SpeechRecognition` dicta en el campo y envía; «Manos libres» vuelve a escuchar tras cada respuesta |
 | Cámara | `getUserMedia` muestra el vídeo solo en tu navegador; «Analizar imagen» manda un fotograma JPEG al motor |
 | Dictado con clave | Graba con `MediaRecorder` y transcribe con `POST /api/transcribe` → Whisper del proveedor elegido (Groq, OpenAI, Together). Necesita tu clave; Groq la da gratis |
-| Voz de referencia | Barra «Voz de referencia asignada»: reproduce la muestra del sistema o el audio que asignes (`audio/*`, hasta 2,5 MB, guardado en `localStorage`) |
+| Voz de referencia | Barra «Voz de referencia asignada»: reproduce la muestra del sistema o el audio que asignes (mp3, wav, ogg, m4a, opus, webm, flac; hasta 2,5 MB; se guarda en `localStorage`). Se sube con el botón **Asignar archivo** o arrastrando el audio sobre la tarjeta |
 | Motores | Los ocho proveedores salen de `/api/providers`; al elegir uno se rellenan endpoint y modelos |
 | Guardar y probar | Llama a `/api/check`, que hace una petición real y devuelve modelo, muestra y latencia |
 | Prueba en vivo | Pregunta al motor activo y mide la latencia en el navegador (directo si no hay clave, proxy si la hay) |
