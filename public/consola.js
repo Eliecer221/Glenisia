@@ -95,6 +95,8 @@
     camera: { stream: null, active: false },
     snapshot: null,
     handsFree: false,
+    voiceSample: null,
+    sampleAudio: null,
   };
 
   const voz = window.GlenisVoz;
@@ -249,6 +251,122 @@
     startListening();
   }
 
+  /* ---------- Muestra de voz de referencia ---------- */
+
+  const SAMPLE_STORE = 'glenis.voicesample';
+  const SAMPLE_MAX_BYTES = 2.5 * 1024 * 1024;
+  const SAMPLE_TEXT = 'Hola, soy Glenis IA. Esta es la voz asignada a la consola interactiva. '
+    + 'Puedes cambiar el tono, dictarme con el micrófono o asignarme tu propio audio de referencia.';
+
+  function formatSize(bytes) {
+    if (bytes > 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    return Math.round(bytes / 1024) + ' KB';
+  }
+
+  function loadSample() {
+    try {
+      const raw = localStorage.getItem(SAMPLE_STORE);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.data === 'string' && parsed.data.startsWith('data:audio/')) {
+        state.voiceSample = parsed;
+      }
+    } catch {
+      localStorage.removeItem(SAMPLE_STORE);
+    }
+  }
+
+  function renderSample() {
+    const status = $('#voice-sample-status');
+    const clear = $('#voice-clear');
+    if (state.voiceSample) {
+      status.textContent = `${state.voiceSample.name} · ${formatSize(state.voiceSample.size)}`;
+      clear.hidden = false;
+      $('#voice-note').textContent = 'Audio guardado en este navegador. Se reproduce tal cual; no se sube al servidor.';
+    } else {
+      status.textContent = 'voz del sistema · sintetizada';
+      clear.hidden = true;
+      $('#voice-note').textContent = voz.canSpeak()
+        ? 'Sin archivo, la muestra se lee con la voz del sistema. Si asignas un audio, se guarda en este navegador y se reproduce tal cual.'
+        : 'Este navegador no expone voz (speechSynthesis). Puedes asignar un archivo de audio para tener una muestra.';
+    }
+    $('#voice-sample-btn').setAttribute('aria-pressed', 'false');
+  }
+
+  function playSample() {
+    const button = $('#voice-sample-btn');
+    if (state.sampleAudio) {
+      state.sampleAudio.pause();
+      state.sampleAudio = null;
+      button.setAttribute('aria-pressed', 'false');
+      return;
+    }
+    if (state.voiceSample) {
+      const audio = new Audio(state.voiceSample.data);
+      state.sampleAudio = audio;
+      button.setAttribute('aria-pressed', 'true');
+      const release = () => {
+        state.sampleAudio = null;
+        button.setAttribute('aria-pressed', 'false');
+      };
+      audio.onended = release;
+      audio.onerror = () => {
+        release();
+        speechStatus('No se pudo reproducir el audio asignado. Puede estar dañado.', 'error');
+      };
+      audio.play().catch(() => {
+        release();
+        speechStatus('El navegador bloqueó la reproducción: pulsa otra vez.', 'error');
+      });
+      return;
+    }
+    if (!voz.canSpeak()) {
+      speechStatus('Sin archivo y sin voz del sistema: asigna un audio de referencia.', 'error');
+      return;
+    }
+    button.setAttribute('aria-pressed', 'true');
+    voz.speak(SAMPLE_TEXT, { onEnd: () => button.setAttribute('aria-pressed', 'false') });
+  }
+
+  function assignSample(file) {
+    if (!file) return;
+    if (!file.type.startsWith('audio/')) {
+      speechStatus('Ese archivo no es audio (' + (file.type || 'tipo desconocido') + ').', 'error');
+      return;
+    }
+    if (file.size > SAMPLE_MAX_BYTES) {
+      speechStatus(`El audio pesa ${formatSize(file.size)} y el máximo es 2.5 MB.`, 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const record = { name: file.name, size: file.size, type: file.type, data: String(reader.result) };
+      try {
+        localStorage.setItem(SAMPLE_STORE, JSON.stringify(record));
+      } catch {
+        speechStatus('No cabe en el almacenamiento del navegador. Prueba un audio más corto.', 'error');
+        return;
+      }
+      state.voiceSample = record;
+      renderSample();
+      speechStatus(`Muestra asignada: ${file.name}. Pulsa el botón de reproducir para oírla.`);
+      playSample();
+    };
+    reader.onerror = () => speechStatus('No se pudo leer el archivo.', 'error');
+    reader.readAsDataURL(file);
+  }
+
+  function clearSample() {
+    if (state.sampleAudio) {
+      state.sampleAudio.pause();
+      state.sampleAudio = null;
+    }
+    localStorage.removeItem(SAMPLE_STORE);
+    state.voiceSample = null;
+    renderSample();
+    speechStatus('Muestra quitada: vuelve la voz del sistema.');
+  }
+
   /* ---------- Cámara ---------- */
 
   async function toggleCamera() {
@@ -275,6 +393,7 @@
       await video.play().catch(() => {});
       $('#glenis-face').hidden = true;
       $('#cam-toggle').textContent = 'Apagar cámara';
+      $('#m-cam').setAttribute('aria-pressed', 'true');
       $('#cam-shot').disabled = false;
       status.className = 'hint small ok';
       status.textContent = 'Cámara encendida solo en tu navegador. Nada se envía hasta que pulses Analizar imagen.';
@@ -299,6 +418,7 @@
     video.hidden = true;
     $('#glenis-face').hidden = false;
     $('#cam-toggle').textContent = 'Encender cámara';
+    $('#m-cam').setAttribute('aria-pressed', 'false');
     $('#cam-shot').disabled = true;
   }
 
@@ -656,11 +776,28 @@
       state.tts = !state.tts;
       store('glenis.tts', state.tts ? '1' : '0');
       renderVoice();
+      $('#m-spk').setAttribute('aria-pressed', String(state.tts));
       if (state.tts) speak('Voz activada. Puedes pedirme lo que necesites.');
       else voz.stopSpeaking();
     });
 
     $('#mic-btn').addEventListener('click', toggleMic);
+    $('#m-mic').addEventListener('click', toggleMic);
+    $('#m-cam').addEventListener('click', () => {
+      toggleCamera();
+      $('#m-cam').setAttribute('aria-pressed', String(state.camera.active));
+    });
+    $('#m-spk').addEventListener('click', () => {
+      $('#voice-toggle').click();
+      $('#m-spk').setAttribute('aria-pressed', String(state.tts));
+    });
+    $('#voice-sample-btn').addEventListener('click', playSample);
+    $('#voice-clear').addEventListener('click', clearSample);
+    $('#voice-file').addEventListener('change', (event) => {
+      const file = event.target.files && event.target.files[0];
+      assignSample(file);
+      event.target.value = '';
+    });
     $('#cam-toggle').addEventListener('click', toggleCamera);
     $('#cam-shot').addEventListener('click', analyzeFrame);
     $('#hands-free').addEventListener('change', (event) => {
@@ -696,6 +833,9 @@
     load();
     bind();
     $('#hands-free').checked = state.handsFree;
+    loadSample();
+    renderSample();
+    $('#m-spk').setAttribute('aria-pressed', String(state.tts));
     if (state.provider.baseUrl) {
       $('#endpoint').value = state.provider.baseUrl;
       $('#apikey').value = state.provider.apiKey || '';
