@@ -64,7 +64,8 @@ function createApp({ memory = new Memory(), knowledge = new Knowledge(), orbit =
           // api.github.com se consulta desde el navegador si el servidor está
           // limitado por GitHub (los IP de datacenter comparten cuota anónima).
           'connect-src': ["'self'", ...PUBLIC_PROVIDER_ORIGINS, 'https://api.github.com'],
-          'media-src': ["'self'", 'blob:'],
+          // Las muestras de voz se guardan como data URL y se reproducen con <audio>.
+          'media-src': ["'self'", 'blob:', 'data:'],
           'frame-ancestors': ["'none'"],
         },
       },

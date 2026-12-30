@@ -375,6 +375,21 @@ test('el dictado rechaza lo que no es audio en base64', async () => {
   }
 });
 
+test('la CSP deja sonar la muestra de voz guardada como data URL', async () => {
+  const res = await fetch(`${base}/consola`);
+  const csp = res.headers.get('content-security-policy') || '';
+  assert.match(csp, /media-src[^;]*data:/);
+});
+
+test('la tarjeta de voz sube archivo con botón real y acepta formatos de móvil', async () => {
+  const res = await fetch(`${base}/consola`);
+  const html = await res.text();
+  assert.ok(html.includes('id="voice-pick"'), 'falta el botón que abre el selector');
+  assert.ok(!/<label[^>]*for="voice-file"/.test(html), 'un label sobre un input oculto no abre el selector en todos los navegadores');
+  assert.match(html, /accept="[^"]*\.opus/);
+  assert.match(html, /accept="[^"]*\.m4a/);
+});
+
 test('el chat carga el módulo de voz compartido', async () => {
   const res = await fetch(`${base}/`);
   const html = await res.text();

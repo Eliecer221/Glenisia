@@ -242,6 +242,17 @@
     return body.text || '';
   }
 
+  const AUDIO_EXTENSIONS = ['mp3', 'wav', 'ogg', 'oga', 'm4a', 'aac', 'webm', 'flac', 'opus', 'amr', 'mp4', '3gp', 'weba'];
+
+  // Muchos móviles entregan el archivo sin MIME: se acepta por extensión.
+  function isAudioFile(name, type) {
+    const mime = String(type || '').toLowerCase();
+    if (mime.startsWith('audio/')) return true;
+    if (mime && !mime.startsWith('application/octet-stream')) return false;
+    const ext = String(name || '').toLowerCase().split('.').pop();
+    return AUDIO_EXTENSIONS.includes(ext);
+  }
+
   function stopSpeaking() {
     if (canSpeak()) window.speechSynthesis.cancel();
   }
@@ -264,5 +275,6 @@
     stopRecording,
     isRecording,
     transcribe,
+    isAudioFile,
   };
 })();
