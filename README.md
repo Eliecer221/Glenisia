@@ -16,6 +16,7 @@ Página aparte, con el mismo sistema de diseño, para probar el motor sin escrib
 | Voz | `speechSynthesis` del navegador lee la respuesta; el botón recuerda el estado en `localStorage` |
 | Micrófono | `SpeechRecognition` dicta en el campo y envía; «Manos libres» vuelve a escuchar tras cada respuesta |
 | Cámara | `getUserMedia` muestra el vídeo solo en tu navegador; «Analizar imagen» manda un fotograma JPEG al motor |
+| Dictado con clave | Graba con `MediaRecorder` y transcribe con `POST /api/transcribe` → Whisper del proveedor elegido (Groq, OpenAI, Together). Necesita tu clave; Groq la da gratis |
 | Voz de referencia | Barra «Voz de referencia asignada»: reproduce la muestra del sistema o el audio que asignes (`audio/*`, hasta 2,5 MB, guardado en `localStorage`) |
 | Motores | Los ocho proveedores salen de `/api/providers`; al elegir uno se rellenan endpoint y modelos |
 | Guardar y probar | Llama a `/api/check`, que hace una petición real y devuelve modelo, muestra y latencia |
@@ -33,6 +34,7 @@ La expresión es una ilustración: la cámara muestra tu vídeo, no analiza tu c
 | Lectura (`speechSynthesis`) | Voces del sistema; si el navegador no las expone el botón queda deshabilitado |
 | Cámara (`getUserMedia`) | HTTPS (o `localhost`) y permiso; el vídeo no sale del navegador |
 | Muestra de voz propia | Un archivo de audio que elijas; se guarda solo en tu navegador y nunca se sube |
+| Dictado sin clave | Solo Chrome/Edge: usa el reconocimiento del navegador, que depende del servicio de Google. Si el navegador no lo ofrece o lo bloquea, la consola graba el audio y te pide la clave para transcribirlo |
 | Visión (fotograma al motor) | Un modelo multimodal con tu clave: Groq `meta-llama/llama-4-scout-17b-16e-instruct`, OpenRouter `qwen/qwen2.5-vl-72b-instruct:free` o Gemini Flash. El modelo público `openai` responde 400 «This model does not support image input» |
 
 El servidor valida la imagen (`src/validate.js`): solo `data:image/jpeg` o `png` en base64 y hasta 2,5 MB; una URL externa se rechaza.

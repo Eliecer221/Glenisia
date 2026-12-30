@@ -46,7 +46,7 @@
     stop();
     const rec = new Recognition();
     rec.lang = handlers.lang || 'es-ES';
-    rec.continuous = false;
+    rec.continuous = Boolean(handlers.continuous);
     rec.interimResults = true;
     rec.maxAlternatives = 1;
     state.rec = rec;
@@ -65,11 +65,22 @@
     };
 
     rec.onerror = (event) => {
+      if (event.error === 'no-speech' && handlers.continuous && state.rec === rec) return;
       state.listening = false;
       if (event.error !== 'aborted' && handlers.onError) handlers.onError(listenErrorText(event.error));
     };
 
+    let restarts = 0;
     rec.onend = () => {
+      // El navegador corta solo tras unos segundos de silencio: en modo continuo
+      // se reengancha hasta cinco veces antes de rendirse.
+      if (state.rec === rec && handlers.continuous && restarts < 5) {
+        restarts += 1;
+        try {
+          rec.start();
+          return;
+        } catch { /* cae al cierre normal */ }
+      }
       state.listening = false;
       if (handlers.onEnd) handlers.onEnd();
     };
@@ -107,6 +118,130 @@
     return true;
   }
 
+  /* ---------- Grabación con medidor de nivel ---------- */
+
+  let capture = null;
+
+  function canRecord() {
+    return Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+  }
+
+  function pickMime() {
+    const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+    return candidates.find((type) => window.MediaRecorder.isTypeSupported(type)) || '';
+  }
+
+  async function startRecording(handlers = {}) {
+    if (!canRecord()) {
+      if (handlers.onError) handlers.onError('Este navegador no puede grabar audio (MediaRecorder).');
+      return false;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (err) {
+      const name = err && err.name;
+      const message = name === 'NotAllowedError'
+        ? 'Permiso de micrófono denegado: actívalo en el candado de la barra de direcciones.'
+        : name === 'NotFoundError'
+          ? 'No se encontró ningún micrófono conectado.'
+          : 'No se pudo abrir el micrófono (' + (name || 'error') + ').';
+      if (handlers.onError) handlers.onError(message);
+      return false;
+    }
+
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    let ctx = null;
+    let frame = 0;
+    if (AudioCtx && handlers.onLevel) {
+      try {
+        ctx = new AudioCtx();
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 1024;
+        source.connect(analyser);
+        const data = new Uint8Array(analyser.fftSize);
+        const tick = () => {
+          analyser.getByteTimeDomainData(data);
+          let sum = 0;
+          for (let i = 0; i < data.length; i += 1) {
+            const value = (data[i] - 128) / 128;
+            sum += value * value;
+          }
+          handlers.onLevel(Math.min(1, Math.sqrt(sum / data.length) * 3));
+          frame = requestAnimationFrame(tick);
+        };
+        tick();
+      } catch {
+        ctx = null;
+      }
+    }
+
+    const mime = pickMime();
+    const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    const chunks = [];
+    recorder.ondataavailable = (event) => {
+      if (event.data && event.data.size) chunks.push(event.data);
+    };
+    recorder.onstop = () => {
+      cancelAnimationFrame(frame);
+      if (ctx) ctx.close().catch(() => {});
+      stream.getTracks().forEach((track) => track.stop());
+      capture = null;
+      const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+      if (handlers.onStop) handlers.onStop(blob);
+    };
+
+    const timer = setTimeout(() => stopRecording(), handlers.maxMs || 20000);
+    recorder.start();
+    capture = {
+      recorder,
+      stop: () => {
+        clearTimeout(timer);
+        if (recorder.state !== 'inactive') recorder.stop();
+      },
+    };
+    return true;
+  }
+
+  function stopRecording() {
+    if (capture) capture.stop();
+  }
+
+  function isRecording() {
+    return Boolean(capture);
+  }
+
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('No se pudo leer la grabación.'));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function transcribe(blob, { headers = {}, lang = 'es' } = {}) {
+    const audio = await blobToDataUrl(blob);
+    const res = await fetch('/api/transcribe', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
+      body: JSON.stringify({ audio, lang }),
+    });
+    let body = {};
+    try {
+      body = await res.json();
+    } catch {
+      body = {};
+    }
+    if (!res.ok) {
+      const error = new Error(body.error || 'El servicio de voz falló (' + res.status + ').');
+      error.code = body.code || 'STT_ERROR';
+      throw error;
+    }
+    return body.text || '';
+  }
+
   function stopSpeaking() {
     if (canSpeak()) window.speechSynthesis.cancel();
   }
@@ -115,5 +250,19 @@
     return canSpeak() ? window.speechSynthesis.speaking : false;
   }
 
-  window.GlenisVoz = { canListen, canSpeak, listen, stop, speak, stopSpeaking, speaking, listenErrorText };
+  window.GlenisVoz = {
+    canListen,
+    canSpeak,
+    canRecord,
+    listen,
+    stop,
+    speak,
+    stopSpeaking,
+    speaking,
+    listenErrorText,
+    startRecording,
+    stopRecording,
+    isRecording,
+    transcribe,
+  };
 })();

@@ -246,6 +246,61 @@
   }
 
   let recognition = null;
+  function chatNotice(message) {
+    const list = $('#messages');
+    if (!list) return;
+    const notice = document.createElement('div');
+    notice.className = 'msg assistant error';
+    notice.innerHTML = `<div class="bubble error">${escapeHtml(message)}</div>`;
+    list.appendChild(notice);
+    scrollToBottom();
+    setTimeout(() => notice.remove(), 9000);
+  }
+
+  async function dictateWithRecording() {
+    const voz = window.GlenisVoz;
+    if (!voz || !voz.canRecord()) {
+      chatNotice('Este navegador no puede grabar audio. Usa Chrome o escribe el mensaje.');
+      return;
+    }
+    micBtn.classList.add('recording');
+    micBtn.title = 'Grabando… pulsa otra vez para transcribir';
+    const started = await voz.startRecording({
+      maxMs: 20000,
+      onLevel: (level) => {
+        micBtn.title = `Grabando… ${Math.round(level * 100)}%`;
+      },
+      onError: (message) => {
+        micBtn.classList.remove('recording');
+        micBtn.title = 'Dictar por voz';
+        chatNotice(message);
+      },
+      onStop: async (blob) => {
+        micBtn.classList.remove('recording');
+        micBtn.title = 'Dictar por voz';
+        if (!blob || !blob.size) {
+          chatNotice('La grabación salió vacía: revisa el micrófono del sistema.');
+          return;
+        }
+        micBtn.classList.add('transcribing');
+        try {
+          const text = await voz.transcribe(blob, { headers: providerHeaders(), lang: 'es' });
+          inputEl.value = text;
+          autoGrow();
+          inputEl.focus();
+        } catch (err) {
+          const hint = err.code === 'NO_KEY' || err.code === 'STT_PROVIDER'
+            ? ' Revisa la clave y usa un proveedor con Whisper (Groq, OpenAI, Together).'
+            : '';
+          chatNotice(err.message + hint);
+        } finally {
+          micBtn.classList.remove('transcribing');
+        }
+      },
+    });
+    if (!started) micBtn.classList.remove('recording');
+  }
+
   function setupSpeechRecognition() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
@@ -1362,6 +1417,15 @@ No inventes archivos, funciones ni APIs que no existan en el proyecto descrito. 
   });
 
   micBtn.addEventListener('click', () => {
+    const voz = window.GlenisVoz;
+    if (voz && voz.isRecording()) {
+      voz.stopRecording();
+      return;
+    }
+    if (isCustomProvider() && voz) {
+      dictateWithRecording();
+      return;
+    }
     if (!recognition) return;
     try {
       if (micBtn.classList.contains('recording')) recognition.stop();

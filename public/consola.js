@@ -211,19 +211,23 @@
     }
   }
 
-  function setMicPressed(pressed) {
+  function setMicPressed(pressed, label) {
     $('#mic-btn').setAttribute('aria-pressed', String(pressed));
-    $('#mic-label').textContent = pressed ? 'Escuchando…' : 'Hablar';
+    $('#mic-label').textContent = pressed ? (label || 'Escuchando…') : 'Hablar';
+    const mobile = $('#m-mic');
+    if (mobile) mobile.setAttribute('aria-pressed', String(pressed));
   }
 
-  function startListening() {
+  function dictateWithBrowser() {
     const started = voz.listen({
       lang: 'es-ES',
+      continuous: true,
       onPartial: (text) => {
         $('#live-prompt').value = text;
         speechStatus('Escuchando: ' + text);
       },
       onFinal: (text) => {
+        voz.stop();
         setMicPressed(false);
         $('#live-prompt').value = text;
         speechStatus('Entendido: «' + text + '»');
@@ -231,24 +235,97 @@
       },
       onError: (message) => {
         setMicPressed(false);
-        speechStatus(message, 'error');
+        speechStatus(message + ' Paso a grabar el audio directamente.', 'error');
+        recordAndTranscribe();
       },
       onEnd: () => setMicPressed(false),
     });
     if (started) {
       setMicPressed(true);
-      speechStatus('Escuchando… habla ahora.');
+      speechStatus('Escuchando… habla ahora. Pulsa otra vez para cancelar.');
+    }
+  }
+
+  async function recordAndTranscribe() {
+    if (!voz.canRecord()) {
+      speechStatus('Este navegador no puede grabar audio. Escribe el mensaje o usa Chrome.', 'error');
+      return;
+    }
+    const started = await voz.startRecording({
+      maxMs: 20000,
+      onLevel: (level) => {
+        const percent = Math.round(level * 100);
+        speechStatus(`Grabando… nivel ${percent}%. Pulsa otra vez para enviar.`);
+        $('#mic-btn').style.setProperty('--level', percent + '%');
+        const bar = $('#mic-level');
+        if (bar) bar.style.width = Math.max(2, percent) + '%';
+      },
+      onStop: (blob) => {
+        setMicPressed(false);
+        const bar = $('#mic-level');
+        if (bar) bar.style.width = '0%';
+        transcribeAndSend(blob);
+      },
+      onError: (message) => {
+        setMicPressed(false);
+        speechStatus(message, 'error');
+      },
+    });
+    if (started) {
+      setMicPressed(true, 'Grabando…');
+      speechStatus(isCustom()
+        ? 'Grabando con tu micrófono. Pulsa otra vez para enviar a transcribir.'
+        : 'Grabando. Sin clave no puedo transcribir: elige Groq en Motores (Whisper es gratis) y pega tu clave gsk_…');
+    }
+  }
+
+  async function transcribeAndSend(blob) {
+    if (!blob || !blob.size) {
+      speechStatus('La grabación salió vacía: revisa el micrófono elegido en el sistema.', 'error');
+      return;
+    }
+    if (!isCustom()) {
+      speechStatus(
+        `Grabé ${Math.round(blob.size / 1024)} KB de audio, pero transcribir necesita clave. `
+        + 'En Motores elige Groq (gratis) y pega tu clave gsk_…; Whisper la convierte en texto.',
+        'error',
+      );
+      return;
+    }
+    speechStatus('Transcribiendo el audio con el motor…');
+    try {
+      const text = await voz.transcribe(blob, { headers: providerHeaders(), lang: 'es' });
+      $('#live-prompt').value = text;
+      speechStatus('Entendido: «' + text + '»');
+      sendPrompt(null, text, state.snapshot);
+    } catch (err) {
+      const hint = err.code === 'NO_KEY' || err.code === 'STT_PROVIDER'
+        ? ' Revisa la clave y que el proveedor tenga Whisper (Groq, OpenAI, Together).'
+        : '';
+      speechStatus(err.message + hint, 'error');
     }
   }
 
   function toggleMic() {
+    if (voz.isRecording()) {
+      voz.stopRecording();
+      return;
+    }
     if ($('#mic-btn').getAttribute('aria-pressed') === 'true') {
       voz.stop();
       setMicPressed(false);
       speechStatus('Escucha cancelada.');
       return;
     }
-    startListening();
+    if (isCustom()) {
+      recordAndTranscribe();
+      return;
+    }
+    if (voz.canListen()) {
+      dictateWithBrowser();
+      return;
+    }
+    recordAndTranscribe();
   }
 
   /* ---------- Muestra de voz de referencia ---------- */
