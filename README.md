@@ -1,0 +1,141 @@
+# Glenis IA
+
+Asistente de inteligencia artificial real, con respuesta en streaming, memoria de conversación, voz y modo código. Listo para desplegar en Render.
+
+![estado](https://img.shields.io/badge/estado-operativo-34d399?style=flat-square)
+![node](https://img.shields.io/badge/node-%3E%3D20-5eead4?style=flat-square)
+![tests](https://img.shields.io/badge/tests-11%20passing-60a5fa?style=flat-square)
+
+## Qué es real y qué no
+
+| Función | Estado |
+| --- | --- |
+| Chat con un modelo de lenguaje real (streaming SSE) | Implementado |
+| Memoria del hilo por sesión (servidor + navegador) | Implementado |
+| Modos Asistente / Código / Creativo / Preciso | Implementado |
+| Dictado por voz y lectura en voz alta (Web Speech API) | Implementado |
+| Copiar bloques de código, exportar conversación en Markdown | Implementado |
+| Endpoints `/healthz`, `/api/status`, `/api/chat`, `/api/check`, `/api/reset`, `/api/history` | Implementado |
+| Límites de uso, validación de entrada, cabeceras de seguridad | Implementado |
+| Clave propia (BYOK) para OpenAI, Groq, OpenRouter, Abliteration y otros compatibles | Implementado |
+| Satélites, armas, “modo dios”, auto-replicación, intrusión en sistemas | **No existe**: era ficción del texto original y sería ilegal |
+
+Glenis IA es un asistente conversacional y de programación. No controla satélites, armas, cámaras ajenas ni sistemas de terceros, y no ejecuta acciones ofensivas.
+
+## Requisitos
+
+- Node.js 20 o superior
+- npm
+
+## Instalación y uso local
+
+```bash
+npm install
+cp .env.example .env      # opcional: configura tu proveedor
+npm start                 # http://localhost:10000
+```
+
+Desarrollo con recarga:
+
+```bash
+npm run dev
+```
+
+Pruebas (11 casos, incluye streaming real opcional):
+
+```bash
+npm test
+GLENIS_LIVE_TEST=1 npm test   # añade 2 pruebas contra el proveedor real
+```
+
+## Configuración
+
+Sin configuración, la app usa un endpoint público compatible con OpenAI y sin clave, limitado a **1 respuesta cada 45 s**. Para uso real abre **Ajustes** en la interfaz y pega tu URL base, modelo y clave: se guardan solo en tu navegador y el servidor las reenvía al proveedor en cada petición, sin almacenarlas.
+
+También puedes fijar el proveedor del servidor con variables de entorno:
+
+| Variable | Por defecto | Descripción |
+| --- | --- | --- |
+| `PORT` | `10000` | Puerto HTTP (Render lo inyecta) |
+| `GLENIS_BASE_URL` | `https://text.pollinations.ai/openai` | URL base compatible con OpenAI |
+| `GLENIS_MODEL` | `openai` | Modelo por defecto |
+| `GLENIS_API_KEY` | vacío | Clave del proveedor (opcional) |
+| `GLENIS_PROVIDER_LABEL` | `Glenis Cloud (público)` | Nombre visible del proveedor |
+| `GLENIS_TIMEOUT_MS` | `120000` | Tiempo máximo por petición al proveedor |
+
+Ejemplo con Groq:
+
+```bash
+GLENIS_BASE_URL=https://api.groq.com/openai/v1
+GLENIS_MODEL=llama-3.3-70b-versatile
+GLENIS_API_KEY=tu_clave
+```
+
+## API
+
+| Método | Ruta | Descripción |
+| --- | --- | --- |
+| GET | `/healthz` | Comprobación de salud (usada por Render) |
+| GET | `/api/status` | Versión, uptime, proveedor, sesiones, métricas y memoria del proceso |
+| POST | `/api/chat` | `{ sessionId, message, mode, stream }` → SSE (`meta`, `delta`, `done`, `error`) o JSON |
+| POST | `/api/check` | Valida la configuración del proveedor devuelta en cabeceras |
+| POST | `/api/reset` | Borra la memoria de una sesión |
+| GET | `/api/history?sessionId=` | Historial guardado en el servidor |
+
+Clave propia por petición (el navegador la envía y el servidor solo la reenvía):
+
+```bash
+curl -N http://localhost:10000/api/chat \
+  -H 'Content-Type: application/json' \
+  -H 'x-glenis-base: https://api.openai.com/v1' \
+  -H 'x-glenis-model: gpt-4o-mini' \
+  -H 'x-glenis-key: sk-...' \
+  -d '{"sessionId":"demo12345678","message":"Hola, ¿quién eres?","stream":true}'
+```
+
+Solo se permiten hosts de una lista blanca, para que el servidor no pueda usarse como proxy abierto (SSRF).
+
+## Despliegue en Render
+
+El repositorio incluye `render.yaml`:
+
+```bash
+# 1. Sube el código a GitHub
+# 2. En Render: New + > Blueprint > selecciona este repositorio
+#    o connecta el servicio existente a la rama main
+```
+
+Parámetros del servicio:
+
+- Runtime: Node
+- Build: `npm install --omit=dev`
+- Start: `node server.js`
+- Health check: `/healthz`
+
+También funciona en cualquier plataforma que ejecute `npm start`.
+
+## Estructura
+
+```
+server.js            arranque y cierre ordenado
+src/app.js           rutas, seguridad, rate limit, SSE
+src/llm.js           proveedor compatible OpenAI, BYOK, errores tipados, reintentos
+src/memory.js        memoria por sesión con TTL y límites
+src/prompts.js       identidad y modos de respuesta
+src/validate.js      validación de entrada
+public/              interfaz (HTML, CSS y JS sin dependencias)
+test/api.test.js     pruebas de API y memoria
+```
+
+## Seguridad
+
+- Sin claves en el repositorio; `.env` está ignorado.
+- Helmet con CSP estricta, `X-Frame-Options` y `nosniff`.
+- Límite de cuerpo 32 kB, mensaje máximo 8.000 caracteres.
+- Rate limit: 30 mensajes/minuto y 120 peticiones/minuto por IP.
+- Lista blanca de hosts para claves propias; solo HTTPS.
+- Markdown renderizado con escape previo: no se inyecta HTML del modelo.
+
+## Licencia
+
+MIT.

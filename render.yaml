@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: glenisia
+    runtime: node
+    plan: free
+    region: oregon
+    branch: main
+    buildCommand: npm ci --omit=dev || npm install --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: GLENIS_MODEL
+        value: openai
+      - key: GLENIS_BASE_URL
+        value: https://text.pollinations.ai/openai
