@@ -17,6 +17,10 @@ const { validateChat, validateSession, ValidationError } = require('./validate')
 
 const VERSION = require('../package.json').version;
 
+// El navegador llama al proveedor público directamente para usar la IP del
+// visitante: evita el límite compartido y los bloqueos por IP de datacenter.
+const PUBLIC_PROVIDER_ORIGINS = ['https://text.pollinations.ai'];
+
 function createApp({ memory = new Memory() } = {}) {
   const app = express();
   const startedAt = Date.now();
@@ -35,7 +39,7 @@ function createApp({ memory = new Memory() } = {}) {
           'style-src': ["'self'", 'https://fonts.googleapis.com'],
           'font-src': ["'self'", 'https://fonts.gstatic.com'],
           'img-src': ["'self'", 'data:'],
-          'connect-src': ["'self'"],
+          'connect-src': ["'self'", ...PUBLIC_PROVIDER_ORIGINS],
           'media-src': ["'self'", 'blob:'],
           'frame-ancestors': ["'none'"],
         },
@@ -84,6 +88,19 @@ function createApp({ memory = new Memory() } = {}) {
         heapUsedMb: Math.round((mem.heapUsed / 1024 / 1024) * 10) / 10,
       },
       modes: Object.entries(MODES).map(([id, m]) => ({ id, label: m.label })),
+    });
+  });
+
+  app.get('/api/config', (req, res) => {
+    const mode = normalizeMode(req.query.mode);
+    const preset = MODES[mode];
+    const info = providerInfo();
+    res.json({
+      mode,
+      temperature: preset.temperature,
+      systemPrompt: preset.system,
+      provider: info,
+      direct: PUBLIC_PROVIDER_ORIGINS.some((origin) => info.baseUrl.startsWith(origin)),
     });
   });
 

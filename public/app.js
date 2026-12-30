@@ -273,6 +273,106 @@
 
   /* ---------- Envío ---------- */
 
+  function historyPayload(systemPrompt) {
+    const recent = state.messages.slice(-20).map(({ role, content }) => ({ role, content }));
+    return [{ role: 'system', content: systemPrompt }, ...recent];
+  }
+
+  async function consumeSSE(res, handlers) {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      let boundary;
+      while ((boundary = buffer.indexOf('\n\n')) !== -1) {
+        const chunk = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+
+        let event = 'message';
+        let data = '';
+        for (const line of chunk.split('\n')) {
+          if (line.startsWith('event:')) event = line.slice(6).trim();
+          else if (line.startsWith('data:')) data += line.slice(5).trim();
+        }
+        if (!data) continue;
+
+        let payload;
+        try { payload = JSON.parse(data); } catch { continue; }
+
+        if (event === 'delta' && typeof payload.delta === 'string') {
+          handlers.onDelta(payload.delta);
+        } else if (event === 'meta') {
+          handlers.onMeta(payload);
+        } else if (event === 'done') {
+          handlers.onDone(payload);
+        } else if (event === 'error') {
+          throw new Error(payload.message || 'El proveedor devolvió un error.');
+        } else if (event === 'message') {
+          const delta = payload && payload.choices && payload.choices[0] && payload.choices[0].delta;
+          if (delta && typeof delta.content === 'string') handlers.onDelta(delta.content);
+          if (payload && payload.model) handlers.onMeta({ model: payload.model });
+        }
+      }
+    }
+  }
+
+  async function streamDirect(onDelta, onMeta) {
+    const cfgRes = await fetch('/api/config?mode=' + encodeURIComponent(state.mode), {
+      headers: { Accept: 'application/json' },
+    });
+    if (!cfgRes.ok) throw new Error('No hay configuración del proveedor.');
+    const cfg = await cfgRes.json();
+    if (!cfg.direct) throw new Error('Modo directo no disponible.');
+
+    const res = await fetch(cfg.provider.baseUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: cfg.provider.model,
+        messages: historyPayload(cfg.systemPrompt),
+        temperature: cfg.temperature,
+        stream: true,
+      }),
+      signal: state.controller.signal,
+    });
+
+    if (!res.ok) throw new Error('El proveedor respondió ' + res.status + '.');
+
+    const type = res.headers.get('content-type') || '';
+    if (!type.includes('event-stream')) {
+      const data = await res.json();
+      const text = data && data.choices && data.choices[0] && data.choices[0].message
+        ? data.choices[0].message.content
+        : '';
+      if (typeof text !== 'string' || !text.trim()) throw new Error('Respuesta vacía del proveedor.');
+      onDelta(text);
+      return;
+    }
+
+    await consumeSSE(res, { onDelta, onMeta: (p) => onMeta(p), onDone: () => {} });
+  }
+
+  async function streamServer(message, onDelta, onMeta, onDone) {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, providerHeaders()),
+      body: JSON.stringify({ sessionId: state.sessionId, message, mode: state.mode, stream: true }),
+      signal: state.controller.signal,
+    });
+
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || 'El servidor devolvió ' + res.status + '.');
+    }
+
+    await consumeSSE(res, { onDelta, onMeta, onDone });
+  }
+
   async function sendMessage(text) {
     const message = (text || '').trim();
     if (!message || state.busy) return;
@@ -295,68 +395,42 @@
     const started = Date.now();
     let answer = '';
 
+    const paint = () => {
+      if (!answer) return;
+      bubble.innerHTML = renderMarkdown(answer);
+      bubble.classList.add('cursor');
+      scrollToBottom();
+    };
+
+    const onDelta = (delta) => {
+      answer += delta;
+      paint();
+    };
+
     try {
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: Object.assign({ 'Content-Type': 'application/json' }, providerHeaders()),
-        body: JSON.stringify({ sessionId: state.sessionId, message, mode: state.mode, stream: true }),
-        signal: state.controller.signal,
-      });
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || 'El servidor devolvió ' + res.status + '.');
-      }
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let painted = false;
-
-      const paint = () => {
-        if (!answer) return;
-        bubble.innerHTML = renderMarkdown(answer);
-        bubble.classList.add('cursor');
-        scrollToBottom();
-      };
-
-      const handleEvent = (chunk) => {
-        let event = 'message';
-        let data = '';
-        for (const line of chunk.split('\n')) {
-          if (line.startsWith('event:')) event = line.slice(6).trim();
-          else if (line.startsWith('data:')) data += line.slice(5).trim();
-        }
-        if (!data) return;
-        let payload;
-        try { payload = JSON.parse(data); } catch { return; }
-
-        if (event === 'delta' && typeof payload.delta === 'string') {
-          answer += payload.delta;
-          if (!painted) { bubble.innerHTML = ''; painted = true; }
-          paint();
-        } else if (event === 'meta') {
-          metaModel.textContent = payload.model || 'modelo';
-        } else if (event === 'error') {
-          throw new Error(payload.message || 'Error al generar la respuesta.');
-        } else if (event === 'done') {
-          metaLatency.textContent = ((payload.elapsedMs || Date.now() - started) / 1000).toFixed(1) + ' s';
-        }
-      };
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        let boundary;
-        while ((boundary = buffer.indexOf('\n\n')) !== -1) {
-          const chunk = buffer.slice(0, boundary);
-          buffer = buffer.slice(boundary + 2);
-          handleEvent(chunk);
+      if (isCustomProvider()) {
+        await streamServer(message, onDelta, (p) => { metaModel.textContent = p.model || 'modelo'; }, (p) => {
+          metaLatency.textContent = (((p && p.elapsedMs) || Date.now() - started) / 1000).toFixed(1) + ' s';
+        });
+      } else {
+        try {
+          const directLabel = ((state.status && state.status.provider && state.status.provider.model) || 'openai') + ' · directo';
+          metaModel.textContent = directLabel;
+          await streamDirect(onDelta, () => { metaModel.textContent = directLabel; });
+          if (!answer.trim()) throw new Error('Respuesta vacía.');
+        } catch (directErr) {
+          if (directErr.name === 'AbortError' || answer.trim()) throw directErr;
+          await streamServer(message, onDelta, (p) => { metaModel.textContent = p.model || 'modelo'; }, (p) => {
+            metaLatency.textContent = (((p && p.elapsedMs) || Date.now() - started) / 1000).toFixed(1) + ' s';
+          });
         }
       }
 
       if (!answer.trim()) throw new Error('La respuesta llegó vacía. Intenta de nuevo.');
+
+      if (!metaLatency.textContent) {
+        metaLatency.textContent = ((Date.now() - started) / 1000).toFixed(1) + ' s';
+      }
 
       bubble.classList.remove('cursor');
       bubble.innerHTML = renderMarkdown(answer);
@@ -376,7 +450,7 @@
         bubble.textContent = 'Generación detenida.';
       } else {
         bubble.classList.add('error');
-        const needsSettings = /límite|límite gratuito|clave/i.test(err.message);
+        const needsSettings = /límite|clave|proveedor/i.test(err.message);
         bubble.innerHTML = escapeHtml('No se pudo completar la respuesta: ' + err.message) +
           (needsSettings ? '<p><button class="link open-settings" type="button">Abrir Ajustes</button></p>' : '');
       }
