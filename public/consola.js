@@ -124,7 +124,7 @@
     store(STORE.session, state.sessionId);
     state.emotion = store('glenis.emotion') || 'serena';
     state.tts = store('glenis.tts') === '1';
-    state.handsFree = store('glenis.handsfree') === '1';
+    state.handsFree = store('glenis.handsfree') !== '0';
     try {
       const saved = JSON.parse(store(STORE.provider) || 'null');
       if (saved) state.provider = { baseUrl: saved.baseUrl || '', model: saved.model || '', apiKey: saved.apiKey || '' };
@@ -321,6 +321,14 @@
     }
   }
 
+  function enableVoiceForReply() {
+    if (state.tts) return;
+    state.tts = true;
+    store('glenis.tts', '1');
+    renderVoice();
+    $('#m-spk').setAttribute('aria-pressed', 'true');
+  }
+
   function toggleMic() {
     if (voz.isRecording()) {
       voz.stopRecording();
@@ -332,6 +340,7 @@
       speechStatus('Escucha cancelada.');
       return;
     }
+    enableVoiceForReply();
     if (isCustom()) {
       recordAndTranscribe();
       return;
@@ -1075,24 +1084,56 @@
     if (!cfgRes.ok) throw new Error('No hay configuración del proveedor público.');
     const cfg = await cfgRes.json();
 
-    const res = await fetch(cfg.provider.baseUrl, {
+    const payload = {
+      model: cfg.provider.model,
+      temperature: 0.6,
+      stream: false,
+      messages: [
+        { role: 'system', content: cfg.systemPrompt },
+        { role: 'user', content: prompt },
+      ],
+    };
+
+    let lastStatus = 0;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const res = await fetch(cfg.provider.baseUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        lastStatus = res.status;
+        if (res.ok) {
+          const data = await res.json();
+          const text = String(
+            (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '',
+          );
+          if (text) return { text, model: cfg.provider.model };
+        }
+      } catch {
+        lastStatus = lastStatus || 0;
+      }
+      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 1200));
+    }
+
+    // Último recurso: el servidor, que habla con el proveedor desde su propia IP.
+    const viaServer = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: cfg.provider.model,
-        temperature: 0.6,
-        stream: false,
-        messages: [
-          { role: 'system', content: cfg.systemPrompt },
-          { role: 'user', content: prompt },
-        ],
-      }),
+      body: JSON.stringify({ sessionId: state.sessionId, message: prompt, mode: 'asistente', stream: false }),
     });
-    if (!res.ok) throw new Error('El proveedor respondió ' + res.status + '.');
-    const data = await res.json();
-    const text = String((data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '');
-    if (!text) throw new Error('El proveedor devolvió una respuesta vacía.');
-    return { text, model: cfg.provider.model };
+    if (viaServer.ok) {
+      const data = await viaServer.json().catch(() => ({}));
+      const text = String(data.reply || '');
+      if (text) return { text, model: (data.model || 'servidor') + ' · vía servidor' };
+    }
+    const detail = (await viaServer.json().catch(() => ({}))).error || '';
+    throw new Error(
+      'No pude responder: el motor público falló'
+      + (lastStatus ? ' (' + lastStatus + ')' : '')
+      + (detail ? '. ' + detail : '.')
+      + ' Usa tu clave en Motores para no depender de él.',
+    );
   }
 
   async function sendPrompt(event, overrideText, image) {
@@ -1103,8 +1144,8 @@
     const emotion = currentEmotion();
     const output = $('#live-output');
     output.className = 'output';
-    output.textContent = `Enviando a ${isCustom() ? 'tu motor' : 'el motor público'} con tono ${emotion.name.toLowerCase()}` +
-      (withImage ? ' y una imagen de tu cámara…' : '…');
+    output.textContent = `Pensando (${isCustom() ? 'tu motor' : 'motor público'}, tono ${emotion.name.toLowerCase()})` +
+      (withImage ? ' con tu imagen…' : '…');
     $('#latency-badge').textContent = 'Midiendo…';
 
     const startedAt = performance.now();
