@@ -397,6 +397,54 @@ test('la muestra de voz se guarda en IndexedDB con margen para archivos grandes'
   assert.ok(source.includes('createObjectURL'), 'la reproducción usa URL del blob');
 });
 
+test('las rutas de voz piden la clave de ElevenLabs antes de llamar a nadie', async () => {
+  const tts = await fetch(`${base}/api/voice/tts`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text: 'hola', voiceId: 'voz' }),
+  });
+  assert.equal(tts.status, 400);
+  assert.equal((await tts.json()).code, 'NO_KEY');
+
+  const clone = await fetch(`${base}/api/voice/clone`, {
+    method: 'POST',
+    headers: { 'content-type': 'audio/mpeg' },
+    body: Buffer.from('audio'),
+  });
+  assert.equal(clone.status, 400);
+  assert.equal((await clone.json()).code, 'NO_KEY');
+});
+
+test('el módulo de voz traduce los errores de ElevenLabs y devuelve audio', async () => {
+  const { cloneVoice, synthesize, VoiceError } = require('../src/voice');
+
+  const reject = async () => new Response(JSON.stringify({ detail: { message: 'invalid api key' } }), { status: 401 });
+  await assert.rejects(
+    cloneVoice({ name: 'x', mime: 'audio/mpeg', buffer: Buffer.from('a') }, { key: 'k', fetchImpl: reject }),
+    (err) => err instanceof VoiceError && err.code === 'BAD_KEY',
+  );
+
+  const created = async () => new Response(JSON.stringify({ voice_id: 'voz-123' }), { status: 200 });
+  const cloned = await cloneVoice({ name: 'x', mime: 'audio/mpeg', buffer: Buffer.from('a') }, { key: 'k', fetchImpl: created });
+  assert.equal(cloned.voiceId, 'voz-123');
+
+  const audio = async () => new Response(Buffer.from([0xff, 0xfb, 0x90]), {
+    status: 200,
+    headers: { 'content-type': 'audio/mpeg' },
+  });
+  const out = await synthesize({ text: 'hola', voiceId: 'voz-123' }, { key: 'k', fetchImpl: audio });
+  assert.equal(out.audio.length, 3);
+  assert.equal(out.contentType, 'audio/mpeg');
+});
+
+test('la consola incluye el panel de voz clonada', async () => {
+  const res = await fetch(`${base}/consola`);
+  const html = await res.text();
+  for (const id of ['clone-key', 'clone-btn', 'clone-use', 'clone-status']) {
+    assert.ok(html.includes(`id="${id}"`), `falta ${id}`);
+  }
+});
+
 test('el chat carga el módulo de voz compartido', async () => {
   const res = await fetch(`${base}/`);
   const html = await res.text();

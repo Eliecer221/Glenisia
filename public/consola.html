@@ -122,6 +122,23 @@
               <button id="voice-clear" class="btn ghost tiny" type="button" hidden>Quitar</button>
             </div>
           </div>
+          <div class="clone-card">
+            <div class="clone-head">
+              <span class="hint">Mi voz clonada · ElevenLabs</span>
+              <span class="mono" id="clone-status">sin voz</span>
+            </div>
+            <input id="clone-key" class="clone-key" type="password" autocomplete="off"
+              placeholder="Pega tu API key de ElevenLabs (xi-api-key)" aria-label="Clave de ElevenLabs" />
+            <div class="clone-actions">
+              <button id="clone-btn" class="btn ghost tiny" type="button" disabled>Crear voz con mi muestra</button>
+              <label class="clone-use"><input id="clone-use" type="checkbox" disabled /> Leer con mi voz</label>
+            </div>
+            <p id="clone-note" class="hint small">
+              Sube tu audio arriba, pega la clave y crea la voz. La clave y el audio salen solo a ElevenLabs;
+              el servidor no los guarda.
+            </p>
+          </div>
+
           <p id="voice-note" class="hint small">
             Sin archivo, la muestra se lee con la voz del sistema. Si asignas un audio, se guarda en este navegador y se reproduce tal cual.
           </p>

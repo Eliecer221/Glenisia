@@ -201,6 +201,34 @@
 #voice-note.error { color: var(--error); }
 .voice-bar.drop { border-color: var(--primary); background: var(--primary-soft, var(--s-high)); }
 
+.clone-card {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px dashed var(--outline-variant);
+  background: var(--s-low);
+  display: grid;
+  gap: 8px;
+}
+
+.clone-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.clone-head .mono { font-family: var(--font-mono); font-size: 11px; color: var(--on-surface-variant); }
+.clone-key {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--outline-variant);
+  background: var(--s-lowest);
+  color: var(--on-surface);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.clone-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.clone-use { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--on-surface-variant); }
+.clone-card button[disabled] { opacity: 0.5; cursor: not-allowed; }
+#clone-note.error { color: var(--error); }
+#clone-note.ok { color: var(--secondary); }
+
 /* Tarjeta de voz del diseño: play + etiqueta + acción, debajo de los chips */
 .voice-bar {
   display: flex;

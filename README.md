@@ -33,6 +33,7 @@ La expresión es una ilustración: la cámara muestra tu vídeo, no analiza tu c
 | Dictado (`SpeechRecognition`) | Chrome/Edge/Safari y permiso de micrófono; Chrome manda el audio a su servicio, así que necesita internet |
 | Lectura (`speechSynthesis`) | Voces del sistema; si el navegador no las expone el botón queda deshabilitado |
 | Cámara (`getUserMedia`) | HTTPS (o `localhost`) y permiso; el vídeo no sale del navegador |
+| Mi voz clonada | Panel con clave de ElevenLabs: crea una voz desde tu muestra y lee las respuestas con ese timbre. La clave y el audio van del navegador a ElevenLabs a través del servidor, que no los almacena |
 | Muestra de voz propia | Un archivo de audio que elijas, hasta 60 MB (IndexedDB del navegador); nunca se sube al servidor |
 | Dictado sin clave | Solo Chrome/Edge: usa el reconocimiento del navegador, que depende del servicio de Google. Si el navegador no lo ofrece o lo bloquea, la consola graba el audio y te pide la clave para transcribirlo |
 | Visión (fotograma al motor) | Un modelo multimodal con tu clave: Groq `meta-llama/llama-4-scout-17b-16e-instruct`, OpenRouter `qwen/qwen2.5-vl-72b-instruct:free` o Gemini Flash. El modelo público `openai` responde 400 «This model does not support image input» |
