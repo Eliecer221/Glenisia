@@ -13,14 +13,15 @@ class VoiceError extends Error {
   }
 }
 
-function resolveVoiceKey(headers = {}) {
+const KEY_HELP = {
+  elevenlabs: 'Falta la clave de ElevenLabs. Créala en elevenlabs.io → perfil → API key y pégala aquí.',
+  gemini: 'Falta tu clave de Gemini. Sácala gratis en aistudio.google.com/apikey y pégala aquí.',
+};
+
+function resolveVoiceKey(headers = {}, engine = 'elevenlabs') {
   const key = String(headers['x-voice-key'] || '').trim();
   if (!key) {
-    throw new VoiceError(
-      'NO_KEY',
-      'Falta la clave de ElevenLabs. Créala en elevenlabs.io → perfil → API key y pégala aquí.',
-      400,
-    );
+    throw new VoiceError('NO_KEY', KEY_HELP[engine] || KEY_HELP.elevenlabs, 400);
   }
   return key;
 }

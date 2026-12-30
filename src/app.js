@@ -312,9 +312,9 @@ function createApp({
 
   app.post('/api/voice/tts', chatLimiter, async (req, res, next) => {
     try {
-      const key = resolveVoiceKey(req.headers);
       const body = req.body || {};
       const engine = String(body.engine || 'elevenlabs').toLowerCase();
+      const key = resolveVoiceKey(req.headers, engine === 'gemini' ? 'gemini' : 'elevenlabs');
       const { audio, contentType } = engine === 'gemini'
         ? await synthesizeGemini({ text: body.text, voice: body.voice, key })
         : await synthesize(
