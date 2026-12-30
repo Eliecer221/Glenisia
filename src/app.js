@@ -276,8 +276,17 @@ function createApp({ memory = new Memory(), knowledge = new Knowledge() } = {}) 
 
   app.use(
     express.static(path.join(__dirname, '..', 'public'), {
-      maxAge: process.env.NODE_ENV === 'production' ? '1h' : 0,
       extensions: ['html'],
+      etag: true,
+      setHeaders(res, filePath) {
+        // El HTML y el JS deben revalidarse: si no, tras un despliegue el
+        // navegador sigue ejecutando la versión anterior durante una hora.
+        if (/\.(?:html|js|css|webmanifest)$/.test(filePath)) {
+          res.setHeader('Cache-Control', 'no-cache');
+        } else {
+          res.setHeader('Cache-Control', 'public, max-age=3600');
+        }
+      },
     }),
   );
 
