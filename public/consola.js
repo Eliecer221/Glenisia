@@ -98,6 +98,9 @@
     voiceSample: null,
     sampleAudio: null,
     sampleUrl: null,
+    cloneVoiceId: null,
+    cloneAudio: null,
+    useClone: false,
   };
 
   const voz = window.GlenisVoz;
@@ -200,7 +203,12 @@
   }
 
   function speak(text, { thenListen = false } = {}) {
-    if (!voz.canSpeak() || !text) return;
+    if (!text) return;
+    if (state.tts && state.useClone && state.cloneVoiceId) {
+      speakCloned(text, { thenListen });
+      return;
+    }
+    if (!voz.canSpeak()) return;
     if (state.tts) {
       voz.speak(text, {
         onEnd: () => {
@@ -338,6 +346,10 @@
   const SAMPLE_MAX_BYTES = 60 * 1024 * 1024;
   const SAMPLE_TEXT = 'Hola, soy Glenis IA. Esta es la voz asignada a la consola interactiva. '
     + 'Puedes cambiar el tono, dictarme con el micrófono o asignarme tu propio audio de referencia.';
+
+  const CLONE_KEY = 'glenis.key.elevenlabs';
+  const CLONE_ID = 'glenis.voiceid';
+  const CLONE_USE = 'glenis.usarclone';
 
   function formatSize(bytes) {
     if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
@@ -517,6 +529,7 @@
       await dbPut(record);
       state.voiceSample = { ...record, backend: 'indexeddb' };
       renderSample();
+      cloneReady();
       voiceMessage('Muestra asignada: ' + file.name + ' (' + formatSize(file.size) + '). Pulsa ▶ para oírla.');
     } catch (err) {
       voiceMessage(
@@ -583,7 +596,126 @@
     dbDelete().catch(() => {});
     state.voiceSample = null;
     renderSample();
+    cloneReady();
     speechStatus('Muestra quitada: vuelve la voz del sistema.');
+  }
+
+  /* ---------- Voz clonada (ElevenLabs) ---------- */
+
+  function cloneNote(text, kind) {
+    const note = $('#clone-note');
+    if (!note) return;
+    note.textContent = text;
+    note.classList.toggle('error', kind === 'error');
+    note.classList.toggle('ok', kind !== 'error');
+  }
+
+  function cloneReady() {
+    const button = $('#clone-btn');
+    button.disabled = !state.voiceSample || state.cloneBusy === true;
+  }
+
+  function renderClone() {
+    if (!$('#clone-status')) return;
+    $('#clone-status').textContent = state.cloneVoiceId ? 'voz lista' : 'sin voz';
+    $('#clone-use').disabled = !state.cloneVoiceId;
+    $('#clone-use').checked = Boolean(state.cloneVoiceId && state.useClone);
+    cloneReady();
+  }
+
+  function stopCloned() {
+    if (state.cloneAudio) {
+      state.cloneAudio.pause();
+      state.cloneAudio = null;
+    }
+  }
+
+  async function speakCloned(text, { thenListen = false } = {}) {
+    const key = (store(CLONE_KEY) || '').trim();
+    if (!key || !state.cloneVoiceId) {
+      cloneNote('Falta la clave de ElevenLabs o la voz clonada.', 'error');
+      return;
+    }
+    stopCloned();
+    try {
+      const res = await fetch('/api/voice/tts', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-voice-key': key },
+        body: JSON.stringify({ text, voiceId: state.cloneVoiceId, modelId: 'eleven_multilingual_v2' }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        cloneNote(data.error || ('No se pudo leer con tu voz (' + res.status + ').'), 'error');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      state.cloneAudio = audio;
+      audio.onended = () => {
+        URL.revokeObjectURL(url);
+        state.cloneAudio = null;
+        if (thenListen && state.handsFree) startListening();
+      };
+      audio.play().catch(() => {
+        URL.revokeObjectURL(url);
+        cloneNote('El navegador no deja sonar sin tu toque: pulsa ▶ o «Leer en voz alta».', 'error');
+      });
+    } catch (err) {
+      cloneNote('Falló la lectura con tu voz: ' + (err && err.message ? err.message : 'error de red'), 'error');
+    }
+  }
+
+  async function cloneMyVoice() {
+    const key = ($('#clone-key').value || '').trim();
+    if (!key) {
+      cloneNote('Pega primero tu API key de ElevenLabs.', 'error');
+      return;
+    }
+    store(CLONE_KEY, key);
+    if (!state.voiceSample || !state.voiceSample.blob) {
+      cloneNote('Asigna primero tu audio en la tarjeta de arriba.', 'error');
+      return;
+    }
+    if (state.voiceSample.size > 25 * 1024 * 1024) {
+      cloneNote('ElevenLabs acepta muestras de hasta 25 MB.', 'error');
+      return;
+    }
+    state.cloneBusy = true;
+    cloneReady();
+    $('#clone-status').textContent = 'creando…';
+    cloneNote('Enviando tu muestra a ElevenLabs… puede tardar unos segundos.');
+    try {
+      const res = await fetch('/api/voice/clone', {
+        method: 'POST',
+        headers: {
+          'content-type': state.voiceSample.type || 'audio/mpeg',
+          'x-voice-key': key,
+          'x-voice-name': encodeURIComponent(state.voiceSample.name || 'Glenis'),
+        },
+        body: state.voiceSample.blob,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        cloneNote(data.error || ('ElevenLabs no aceptó la muestra (' + res.status + ').'), 'error');
+        $('#clone-status').textContent = 'sin voz';
+        return;
+      }
+      state.cloneVoiceId = data.voiceId;
+      store(CLONE_ID, data.voiceId);
+      state.useClone = true;
+      store(CLONE_USE, '1');
+      renderClone();
+      cloneNote('Voz creada con tu muestra. Se leerá con tu timbre desde ahora.', 'ok');
+      speakCloned('Hola, soy Glenis IA hablando con la voz de su creador.');
+    } catch (err) {
+      cloneNote('No se pudo crear la voz: ' + (err && err.message ? err.message : 'error de red'), 'error');
+      $('#clone-status').textContent = 'sin voz';
+    } finally {
+      state.cloneBusy = false;
+      cloneReady();
+      renderClone();
+    }
   }
 
   /* ---------- Cámara ---------- */
@@ -1013,6 +1145,22 @@
     $('#voice-sample-btn').addEventListener('click', playSample);
     $('#voice-clear').addEventListener('click', clearSample);
     $('#voice-pick').addEventListener('click', () => $('#voice-file').click());
+    const cloneKey = $('#clone-key');
+    cloneKey.value = store(CLONE_KEY) || '';
+    state.cloneVoiceId = store(CLONE_ID) || null;
+    state.useClone = store(CLONE_USE) === '1';
+    cloneKey.addEventListener('change', () => {
+      store(CLONE_KEY, cloneKey.value.trim());
+      cloneNote(cloneKey.value.trim() ? 'Clave guardada en este navegador.' : 'Clave borrada.');
+    });
+    $('#clone-btn').addEventListener('click', cloneMyVoice);
+    $('#clone-use').addEventListener('change', (event) => {
+      state.useClone = event.target.checked;
+      store(CLONE_USE, state.useClone ? '1' : '0');
+      if (!state.useClone) stopCloned();
+      cloneNote(state.useClone ? 'Glenis leerá con tu voz clonada.' : 'Glenis leerá con la voz del sistema.');
+    });
+    renderClone();
     $('#voice-file').addEventListener('change', (event) => {
       const file = event.target.files && event.target.files[0];
       assignSample(file);

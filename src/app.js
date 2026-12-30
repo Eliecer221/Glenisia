@@ -21,6 +21,7 @@ const { repoStatus } = require('./repo');
 const { MODES, normalizeMode } = require('./prompts');
 const { validateChat, validateSession, ValidationError } = require('./validate');
 const { transcribe, parseAudio, resolveSTTConnection, STTError } = require('./stt');
+const { VoiceError, resolveVoiceKey, cloneVoice, synthesize } = require('./voice');
 
 const VERSION = require('../package.json').version;
 
@@ -78,6 +79,8 @@ function createApp({ memory = new Memory(), knowledge = new Knowledge(), orbit =
   const bigJson = express.json({ limit: '9mb' });
   app.use('/api/chat', bigJson);
   app.use('/api/transcribe', bigJson);
+  // El audio de la muestra se envía en crudo para clonar la voz.
+  app.use('/api/voice/clone', express.raw({ type: () => true, limit: '60mb' }));
   app.use(express.json({ limit: '32kb' }));
 
   const shellPath = path.join(__dirname, '..', 'public', 'index.html');
@@ -193,6 +196,38 @@ function createApp({ memory = new Memory(), knowledge = new Knowledge(), orbit =
       const conn = resolveSTTConnection(req.headers);
       const text = await transcribe(audio, { lang: (req.body && req.body.lang) || 'es', conn });
       res.json({ ok: true, text, model: conn.model, provider: conn.base });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/voice/clone', chatLimiter, async (req, res, next) => {
+    try {
+      const key = resolveVoiceKey(req.headers);
+      const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      if (!buffer.length) {
+        throw new VoiceError('BAD_AUDIO', 'No llegó audio. Asigna primero tu muestra en la consola.', 400);
+      }
+      const name = decodeURIComponent(String(req.headers['x-voice-name'] || 'Glenis'));
+      const mime = String(req.headers['content-type'] || 'audio/mpeg').split(';')[0];
+      const result = await cloneVoice({ name, mime, buffer }, { key });
+      res.json({ ok: true, ...result, bytes: buffer.length });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/voice/tts', chatLimiter, async (req, res, next) => {
+    try {
+      const key = resolveVoiceKey(req.headers);
+      const body = req.body || {};
+      const { audio, contentType } = await synthesize(
+        { text: body.text, voiceId: body.voiceId, modelId: body.modelId },
+        { key },
+      );
+      res.set('content-type', contentType);
+      res.set('cache-control', 'no-store');
+      res.send(audio);
     } catch (err) {
       next(err);
     }
@@ -435,6 +470,9 @@ function createApp({ memory = new Memory(), knowledge = new Knowledge(), orbit =
       return res.status(400).json({ error: err.message });
     }
     if (err instanceof STTError) {
+      return res.status(status).json({ error: err.message, code: err.code });
+    }
+    if (err instanceof VoiceError) {
       return res.status(status).json({ error: err.message, code: err.code });
     }
     return res.status(status).json({
