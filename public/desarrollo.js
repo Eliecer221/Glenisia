@@ -102,26 +102,104 @@ function renderBlocks(blocks) {
   });
 }
 
+let planCache = null;
+
+async function loadPlan() {
+  if (planCache) return planCache;
+  const res = await fetch('/api/develop/plan');
+  planCache = await res.json();
+  return planCache;
+}
+
+function buildMessages(plan, { goal, language, context }) {
+  const parts = ['Objetivo: ' + goal];
+  if (language) parts.push('Lenguaje o plataforma preferida: ' + language);
+  if (context) parts.push('Contexto o restricciones del proyecto:\n' + context);
+  return [
+    { role: 'system', content: plan.system },
+    { role: 'user', content: parts.join('\n\n') },
+  ];
+}
+
+// Igual que el chat: primero el navegador habla con el proveedor público usando
+// tu propia IP, y solo si eso falla se pide al servidor.
+async function generateDirect(form) {
+  const plan = await loadPlan();
+  if (!plan.direct) return null;
+  const res = await fetch(plan.baseUrl, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      model: plan.model,
+      messages: buildMessages(plan, form),
+      temperature: plan.temperature,
+    }),
+  });
+  if (!res.ok) return null;
+  const data = await res.json().catch(() => ({}));
+  const text = data && data.choices && data.choices[0] && data.choices[0].message
+    ? data.choices[0].message.content
+    : '';
+  if (typeof text !== 'string' || !text.trim()) return null;
+  const parsed = await fetch('/api/develop/extract', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text }),
+  });
+  if (!parsed.ok) return null;
+  const result = await parsed.json();
+  return {
+    ok: true,
+    goal: form.goal,
+    language: form.language,
+    blocks: result.blocks || [],
+    prose: result.prose || '',
+    model: plan.model + ' · directo',
+    elapsedMs: Date.now() - form.startedAt,
+  };
+}
+
+function showResult(data) {
+  lastResult = data;
+  renderBlocks(data.blocks || []);
+  $('#dev-prose').textContent = data.prose || '';
+  const total = (data.blocks || []).reduce((sum, block) => sum + (block.bytes || 0), 0);
+  $('#dev-meta').textContent = (data.blocks || []).length + ' archivos · ' + Math.round(total / 1024)
+    + ' KB · ' + data.model + ' · ' + data.elapsedMs + ' ms';
+  $('#dev-save').disabled = !(data.blocks || []).length;
+}
+
 async function generate() {
   const goal = $('#dev-goal').value.trim();
   if (goal.length < 8) {
     note('Escribe un objetivo de al menos 8 caracteres.', 'error');
     return;
   }
+  const form = {
+    goal,
+    language: $('#dev-language').value.trim(),
+    context: $('#dev-context').value.trim(),
+    startedAt: Date.now(),
+  };
   const button = $('#dev-run');
   button.disabled = true;
   status('Generando…');
   note('Llamando al modelo real. Puede tardar entre 5 y 40 segundos.');
   $('#dev-meta').textContent = 'generando…';
+
   try {
+    const direct = await generateDirect(form).catch(() => null);
+    if (direct) {
+      showResult(direct);
+      note('Código generado desde tu navegador con tu propia IP (sin pasar por el servidor).', 'ok');
+      status('Listo', 'ok');
+      return;
+    }
+
     const res = await fetch('/api/develop', {
       method: 'POST',
       headers: providerHeaders(),
-      body: JSON.stringify({
-        goal,
-        language: $('#dev-language').value.trim(),
-        context: $('#dev-context').value.trim(),
-      }),
+      body: JSON.stringify({ goal, language: form.language, context: form.context }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -130,18 +208,14 @@ async function generate() {
       $('#dev-meta').textContent = 'sin generar';
       return;
     }
-    lastResult = data;
-    renderBlocks(data.blocks || []);
-    $('#dev-prose').textContent = data.prose || '';
-    const total = (data.blocks || []).reduce((sum, block) => sum + (block.bytes || 0), 0);
-    $('#dev-meta').textContent = (data.blocks || []).length + ' archivos · ' + Math.round(total / 1024)
-      + ' KB · ' + data.model + ' · ' + data.elapsedMs + ' ms';
-    $('#dev-save').disabled = !(data.blocks || []).length;
+    data.elapsedMs = data.elapsedMs || Date.now() - form.startedAt;
+    showResult(data);
     note('Código generado. Revísalo, cópialo o guárdalo como propuesta.', 'ok');
     status('Listo', 'ok');
   } catch (err) {
     note('Falló la llamada: ' + (err && err.message ? err.message : 'error de red'), 'error');
     status('Error', 'error');
+    $('#dev-meta').textContent = 'sin generar';
   } finally {
     button.disabled = false;
   }

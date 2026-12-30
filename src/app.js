@@ -22,7 +22,7 @@ const { MODES, normalizeMode } = require('./prompts');
 const { validateChat, validateSession, ValidationError } = require('./validate');
 const { transcribe, parseAudio, resolveSTTConnection, STTError } = require('./stt');
 const { VoiceError, resolveVoiceKey, cloneVoice, synthesize } = require('./voice');
-const { buildMessages: buildDevMessages, extractCode, DevStore } = require('./dev');
+const { SYSTEM: DEV_SYSTEM, buildMessages: buildDevMessages, extractCode, DevStore } = require('./dev');
 
 const VERSION = require('../package.json').version;
 
@@ -241,6 +241,28 @@ function createApp({
         provider: conn.base,
         elapsedMs: Date.now() - started,
       });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/develop/plan', (req, res) => {
+    const info = providerInfo();
+    res.json({
+      ok: true,
+      system: DEV_SYSTEM,
+      temperature: 0.35,
+      model: info.model,
+      baseUrl: info.baseUrl,
+      direct: PUBLIC_PROVIDER_ORIGINS.some((origin) => info.baseUrl.startsWith(origin)),
+    });
+  });
+
+  app.post('/api/develop/extract', (req, res, next) => {
+    try {
+      const text = String((req.body && req.body.text) || '').slice(0, 200000);
+      if (!text.trim()) throw new ValidationError('No hay texto que analizar.');
+      res.json({ ok: true, ...extractCode(text) });
     } catch (err) {
       next(err);
     }
